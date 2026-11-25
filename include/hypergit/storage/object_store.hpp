@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "object_id.hpp"
+#include <hypergit/object/object_id.hpp>
 
 namespace hyper {
 

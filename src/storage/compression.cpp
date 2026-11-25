@@ -1,4 +1,4 @@
-#include "compression.hpp"
+#include <hypergit/storage/compression.hpp>
 
 #include <zstd.h>
 

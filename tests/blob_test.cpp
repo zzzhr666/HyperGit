@@ -1,4 +1,4 @@
-#include "blob.hpp"
+#include <hypergit/object/blob.hpp>
 
 #include <gtest/gtest.h>
 
@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include "object_store.hpp"
+#include <hypergit/storage/object_store.hpp>
 
 namespace {
 

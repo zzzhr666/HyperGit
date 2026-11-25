@@ -1,4 +1,4 @@
-#include "cache_file.hpp"
+#include <hypergit/index/cache_file.hpp>
 
 #include <fstream>
 #include <limits>
@@ -6,7 +6,7 @@
 #include <vector>
 
 
-#include "cache_codec.hpp"
+#include <hypergit/index/cache_codec.hpp>
 
 bool hyper::cache::write_cache_file(const fs::path& file_path, const CacheIndex& index) {
     const auto bytes = encode_cache(index);

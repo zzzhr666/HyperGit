@@ -1,12 +1,12 @@
-#include "cache_codec.hpp"
+#include <hypergit/index/cache_codec.hpp>
 
-#include "binary_reader.hpp"
-#include "binary_writer.hpp"
+#include <hypergit/serialization/binary_reader.hpp>
+#include <hypergit/serialization/binary_writer.hpp>
 
 #include <algorithm>
 #include <limits>
 
-#include "sha256.hpp"
+#include <hypergit/crypto/sha256.hpp>
 
 namespace {
     std::optional<std::string> encode_relative_path(const hyper::fs::path& path) {

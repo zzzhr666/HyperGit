@@ -1,8 +1,8 @@
-#include "object_id.hpp"
+#include <hypergit/object/object_id.hpp>
 
 #include <algorithm>
 
-#include "sha256.hpp"
+#include <hypergit/crypto/sha256.hpp>
 
 std::optional<hyper::ObjectId> hyper::ObjectId::from_hex(const std::string_view hex_summary) {
     const auto bytes = sha256::hex_to_bytes(hex_summary);

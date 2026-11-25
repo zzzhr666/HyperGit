@@ -1,11 +1,11 @@
-#include "cache_codec.hpp"
+#include <hypergit/index/cache_codec.hpp>
 
 #include <gtest/gtest.h>
 
-#include "binary_reader.hpp"
-#include "binary_writer.hpp"
-#include "cache.hpp"
-#include "sha256.hpp"
+#include <hypergit/serialization/binary_reader.hpp>
+#include <hypergit/serialization/binary_writer.hpp>
+#include <hypergit/index/cache.hpp>
+#include <hypergit/crypto/sha256.hpp>
 
 #include <array>
 #include <cstddef>

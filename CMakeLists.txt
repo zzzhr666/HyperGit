@@ -37,28 +37,35 @@ set_target_properties(Zstd::Zstd PROPERTIES
 # ---------------------------------------------------------------------------
 
 set(HYPERGIT_SOURCES
-    binary_writer.cpp
-    binary_reader.cpp
-    cache_codec.cpp
-    cache_file.cpp
-    sha256.cpp
-    object_id.cpp
-    blob.cpp
-    object_store.cpp
-    repository.cpp
-    compression.cpp
+    src/serialization/binary_writer.cpp
+    src/serialization/binary_reader.cpp
+    src/index/cache_codec.cpp
+    src/index/cache_file.cpp
+    src/crypto/sha256.cpp
+    src/object/object_id.cpp
+    src/object/blob.cpp
+    src/storage/object_store.cpp
+    src/repository/repository.cpp
+    src/storage/compression.cpp
 )
 
-add_executable(HyperGit
-    main.cpp
+add_library(HyperGitCore STATIC
     ${HYPERGIT_SOURCES}
 )
 
-target_link_libraries(HyperGit
+target_include_directories(HyperGitCore
+    PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_link_libraries(HyperGitCore
     PRIVATE
     OpenSSL::Crypto
     Zstd::Zstd
 )
+
+add_executable(HyperGit main.cpp)
+target_link_libraries(HyperGit PRIVATE HyperGitCore)
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -67,7 +74,6 @@ target_link_libraries(HyperGit
 enable_testing()
 
 add_executable(HyperGitTests
-    ${HYPERGIT_SOURCES}
     tests/binary_writer_test.cpp
     tests/binary_reader_test.cpp
     tests/cache_codec_test.cpp
@@ -79,16 +85,10 @@ add_executable(HyperGitTests
     tests/sha256_test.cpp
 )
 
-target_include_directories(HyperGitTests
-    PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-
 target_link_libraries(HyperGitTests
     PRIVATE
+    HyperGitCore
     GTest::gtest_main
-    OpenSSL::Crypto
-    Zstd::Zstd
 )
 
 include(GoogleTest)

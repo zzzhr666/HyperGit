@@ -1,4 +1,4 @@
-#include "repository.hpp"
+#include <hypergit/repository/repository.hpp>
 
 namespace {
 

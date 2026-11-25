@@ -1,4 +1,4 @@
-#include "binary_reader.hpp"
+#include <hypergit/serialization/binary_reader.hpp>
 
 #include <bit>
 
