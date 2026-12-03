@@ -1,5 +1,52 @@
+#include <hypergit/command/command.hpp>
+
+#include <algorithm>
+#include <cctype>
 #include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
 
-int main() {
+namespace {
+    void print_usage() {
+        std::cout << R"(Usage:
+  hypergit <command> [<args>]
 
+Commands:
+  init [<path>]       Initialize a HyperGit repository.
+  add <path>...       Add one or more paths to the index.
+  commit -m <message> Create a commit from the current index.
+  log                 Show commit history.
+
+Options:
+  -h, --help          Show this help message.
+  -v, --version       Show HyperGit version information.
+
+HyperGit is a Git-inspired version control system for learning.
+)";
+    }
+}
+
+int main(const int argc, char* argv[]) {
+    if (argc < 2) {
+        std::cerr << "missing command\n";
+        print_usage();
+        return 1;
+    }
+
+    std::string first_arg(argv[1]);
+    std::ranges::transform(first_arg, first_arg.begin(), [](const unsigned char c) { return std::tolower(c); });
+
+    if (argc == 2 && (first_arg == "-h" || first_arg == "--help")) {
+        print_usage();
+        return 0;
+    }
+
+    if (argc == 2 && (first_arg == "-v" || first_arg == "--version")) {
+        std::cout << "HyperGit Version 1.0 development build\n";
+        return 0;
+    }
+
+    const std::vector<std::string_view> command_args(argv + 2, argv + argc);
+    return hyper::command::dispatch(first_arg, command_args);
 }
