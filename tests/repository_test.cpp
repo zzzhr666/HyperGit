@@ -1,4 +1,4 @@
-#include <hypergit/repository/repository.hpp>
+#include "repository/repository.hpp"
 
 #include <gtest/gtest.h>
 

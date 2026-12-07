@@ -1,8 +1,8 @@
-#include <hypergit/command/command.hpp>
-#include <hypergit/index/cache.hpp>
-#include <hypergit/index/cache_file.hpp>
-#include <hypergit/object/blob.hpp>
-#include <hypergit/repository/repository.hpp>
+#include "command/command.hpp"
+#include "index/cache.hpp"
+#include "index/cache_file.hpp"
+#include "object/blob.hpp"
+#include "repository/repository.hpp"
 
 #include <gtest/gtest.h>
 

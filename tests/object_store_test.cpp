@@ -1,4 +1,4 @@
-#include <hypergit/storage/object_store.hpp>
+#include "storage/object_store.hpp"
 
 #include <gtest/gtest.h>
 
@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-#include <hypergit/storage/compression.hpp>
-#include <hypergit/object/object_id.hpp>
+#include "storage/compression.hpp"
+#include "object/object_id.hpp"
 
 namespace {
 

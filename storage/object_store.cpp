@@ -1,11 +1,11 @@
-#include <hypergit/storage/object_store.hpp>
+#include "storage/object_store.hpp"
 
 #include <fstream>
 #include <limits>
 
-#include <hypergit/storage/compression.hpp>
-#include <hypergit/object/object_id.hpp>
-#include <hypergit/crypto/sha256.hpp>
+#include "storage/compression.hpp"
+#include "object/object_id.hpp"
+#include "crypto/sha256.hpp"
 
 std::filesystem::path hyper::object_store_path(const fs::path& objects_root, const ObjectId& object_id) {
     const auto hex_bytes = object_id.to_hex();

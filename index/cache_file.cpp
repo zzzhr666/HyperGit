@@ -1,4 +1,4 @@
-#include <hypergit/index/cache_file.hpp>
+#include "index/cache_file.hpp"
 
 #include <fstream>
 #include <limits>
@@ -7,7 +7,7 @@
 #include <vector>
 
 
-#include <hypergit/index/cache_codec.hpp>
+#include "index/cache_codec.hpp"
 
 namespace {
     class TempFileGuard {

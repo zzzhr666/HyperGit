@@ -1,4 +1,4 @@
-#include <hypergit/object/blob.hpp>
+#include "object/blob.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-#include <hypergit/storage/object_store.hpp>
-#include <hypergit/crypto/sha256.hpp>
+#include "storage/object_store.hpp"
+#include "crypto/sha256.hpp"
 
 
 std::vector<std::byte> hyper::encode_blob(std::span<const std::byte> content) {

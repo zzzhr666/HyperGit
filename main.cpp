@@ -1,4 +1,4 @@
-#include <hypergit/command/command.hpp>
+#include "command/command.hpp"
 
 #include <algorithm>
 #include <cctype>

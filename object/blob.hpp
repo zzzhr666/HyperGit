@@ -6,7 +6,7 @@
 #include <optional>
 #include <span>
 
-#include <hypergit/object/object_id.hpp>
+#include "object/object_id.hpp"
 
 namespace hyper {
     constexpr std::array<std::byte,5> BlobHead {

@@ -1,4 +1,4 @@
-#include <hypergit/serialization/binary_writer.hpp>
+#include "serialization/binary_writer.hpp"
 
 #include <bit>
 #include <cstddef>

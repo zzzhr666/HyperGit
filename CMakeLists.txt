@@ -37,18 +37,19 @@ set_target_properties(Zstd::Zstd PROPERTIES
 # ---------------------------------------------------------------------------
 
 set(HYPERGIT_SOURCES
-        src/serialization/binary_writer.cpp
-        src/serialization/binary_reader.cpp
-        src/index/cache_codec.cpp
-        src/index/cache_file.cpp
-        src/crypto/sha256.cpp
-        src/object/object_id.cpp
-        src/object/blob.cpp
-        src/storage/object_store.cpp
-        src/repository/repository.cpp
-        src/storage/compression.cpp
-        src/command/command.cpp
-        src/index/staging.cpp
+        serialization/binary_writer.cpp
+        serialization/binary_reader.cpp
+        index/cache_codec.cpp
+        index/cache_file.cpp
+        crypto/sha256.cpp
+        object/object_id.cpp
+        object/blob.cpp
+        object/tree.cpp
+        storage/object_store.cpp
+        repository/repository.cpp
+        storage/compression.cpp
+        command/command.cpp
+        index/staging.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -57,7 +58,7 @@ add_library(HyperGitCore STATIC
 
 target_include_directories(HyperGitCore
         PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
 target_link_libraries(HyperGitCore
@@ -81,6 +82,7 @@ add_executable(HyperGitTests
         tests/cache_codec_test.cpp
         tests/cache_file_test.cpp
         tests/blob_test.cpp
+        tests/tree_test.cpp
         tests/compression_test.cpp
         tests/object_store_test.cpp
         tests/repository_test.cpp

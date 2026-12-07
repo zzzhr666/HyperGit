@@ -1,4 +1,4 @@
-#include "hypergit/command/command.hpp"
+#include "command/command.hpp"
 
 #include <array>
 #include <filesystem>
@@ -6,8 +6,8 @@
 #include <iostream>
 #include <vector>
 
-#include "hypergit/index/staging.hpp"
-#include "hypergit/repository/repository.hpp"
+#include "index/staging.hpp"
+#include "repository/repository.hpp"
 
 namespace {
     using Handler = int (*)(std::span<const std::string_view> args);

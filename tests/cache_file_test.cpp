@@ -1,8 +1,8 @@
-#include <hypergit/index/cache_file.hpp>
+#include "index/cache_file.hpp"
 
 #include <gtest/gtest.h>
 
-#include <hypergit/index/cache.hpp>
+#include "index/cache.hpp"
 
 #include <chrono>
 #include <cstddef>

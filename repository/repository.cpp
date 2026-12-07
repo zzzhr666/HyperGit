@@ -1,4 +1,4 @@
-#include <hypergit/repository/repository.hpp>
+#include "repository/repository.hpp"
 
 bool hyper::init_repository(const std::filesystem::path& work_tree) {
     std::error_code err;

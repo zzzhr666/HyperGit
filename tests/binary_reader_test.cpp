@@ -1,5 +1,5 @@
-#include <hypergit/serialization/binary_reader.hpp>
-#include <hypergit/serialization/binary_writer.hpp>
+#include "serialization/binary_reader.hpp"
+#include "serialization/binary_writer.hpp"
 
 #include <gtest/gtest.h>
 

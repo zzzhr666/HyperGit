@@ -1,12 +1,12 @@
-#include "hypergit/index/staging.hpp"
+#include "index/staging.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <limits>
 
-#include "hypergit/index/cache_file.hpp"
-#include "hypergit/object/blob.hpp"
-#include "hypergit/repository/repository.hpp"
+#include "index/cache_file.hpp"
+#include "object/blob.hpp"
+#include "repository/repository.hpp"
 
 namespace {
     std::optional<std::int64_t> modified_time_ns(const std::filesystem::path& path) {

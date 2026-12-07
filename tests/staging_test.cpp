@@ -1,4 +1,4 @@
-#include <hypergit/index/staging.hpp>
+#include "index/staging.hpp"
 
 #include <gtest/gtest.h>
 
@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include <hypergit/object/blob.hpp>
-#include <hypergit/repository/repository.hpp>
+#include "object/blob.hpp"
+#include "repository/repository.hpp"
 
 namespace {
 

@@ -1,5 +1,5 @@
 #pragma once
-#include <hypergit/index/cache.hpp>
+#include "index/cache.hpp"
 
 #include <optional>
 #include <vector>

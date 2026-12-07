@@ -1,4 +1,4 @@
-#include <hypergit/crypto/sha256.hpp>
+#include "crypto/sha256.hpp"
 
 #include <gtest/gtest.h>
 
