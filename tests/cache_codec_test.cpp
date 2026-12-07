@@ -48,6 +48,7 @@ hyper::CacheEntry sample_entry(const std::string& name = "src/你好.txt") {
     hyper::CacheEntry entry{};
     entry.modified_time_ns = -123456789012345678;
     entry.file_size = 0x0102030405060708ULL;
+    entry.mode = hyper::FileMode::Regular;
     entry.path = path_from_utf8(name);
 
     for (std::size_t i = 0; i < entry.obj_id.size(); ++i) {
@@ -130,8 +131,48 @@ TEST(CacheCodecTest, WritesAndReadsEntryWithoutChangingItsFields) {
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(actual.value().modified_time_ns, expected.modified_time_ns);
     EXPECT_EQ(actual.value().file_size, expected.file_size);
+    EXPECT_EQ(actual.value().mode, expected.mode);
     EXPECT_EQ(actual.value().obj_id, expected.obj_id);
     EXPECT_EQ(actual.value().path, expected.path);
+}
+
+TEST(CacheCodecTest, WritesFileModeAfterFileSizeInBigEndianOrder) {
+    hyper::BinaryWriter writer;
+    auto entry = sample_entry();
+    entry.mode = hyper::FileMode::Executable;
+
+    ASSERT_TRUE(hyper::cache::encode_entry(writer, entry));
+    const auto actual = bytes_of(writer);
+
+    ASSERT_GE(actual.size(), 20U);
+    EXPECT_EQ(actual[16], std::byte{0x00});
+    EXPECT_EQ(actual[17], std::byte{0x00});
+    EXPECT_EQ(actual[18], std::byte{0x81});
+    EXPECT_EQ(actual[19], std::byte{0xED});
+}
+
+TEST(CacheCodecTest, RejectsUnsupportedFileMode) {
+    hyper::BinaryWriter writer;
+    auto entry = sample_entry();
+    entry.mode = static_cast<hyper::FileMode>(0100600);
+
+    EXPECT_FALSE(hyper::cache::encode_entry(writer, entry));
+}
+
+TEST(CacheCodecTest, RejectsEncodedEntryWithUnsupportedFileMode) {
+    hyper::BinaryWriter writer;
+    const auto entry = sample_entry();
+
+    writer.write_int64(entry.modified_time_ns);
+    writer.write_uint64(entry.file_size);
+    writer.write_uint32(0100600);
+    writer.write_bytes(entry.obj_id);
+    writer.write_string("file.txt");
+
+    hyper::BinaryReader reader(
+        std::span<const std::byte>(writer.data(), writer.size())
+    );
+    EXPECT_FALSE(hyper::cache::decode_entry(reader).has_value());
 }
 
 TEST(CacheCodecTest, FailsWhenEntryHasEmptyName) {

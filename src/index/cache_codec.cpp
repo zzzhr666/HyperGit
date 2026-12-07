@@ -56,6 +56,14 @@ namespace {
         writer.write_uint32(header.version);
         writer.write_uint32(header.entry_count);
     }
+
+    constexpr std::array<hyper::FileMode, 2> modes{{hyper::FileMode::Regular, hyper::FileMode::Executable}};
+
+    constexpr bool isValidMode(hyper::FileMode value) {
+        return std::ranges::any_of(modes, [value](const hyper::FileMode& mode) {
+            return value == mode;
+        });
+    }
 } // namespace
 
 
@@ -99,8 +107,13 @@ bool hyper::cache::encode_entry(BinaryWriter& writer, const CacheEntry& entry) {
         return false;
     }
 
+    if (!isValidMode(entry.mode)) {
+        return false;
+    }
+
     writer.write_int64(entry.modified_time_ns);
     writer.write_uint64(entry.file_size);
+    writer.write_uint32(static_cast<std::uint32_t>(entry.mode));
     writer.write_bytes(entry.obj_id);
     writer.write_string(path.value());
     return true;
@@ -116,6 +129,16 @@ std::optional<hyper::CacheEntry> hyper::cache::decode_entry(BinaryReader& reader
     if (!file_size.has_value()) {
         return std::nullopt;
     }
+
+    const auto mode_opt = reader.read_uint32();
+    if (!mode_opt.has_value()) {
+        return std::nullopt;
+    }
+    const auto mode = static_cast<FileMode>(mode_opt.value());
+    if (!isValidMode(mode)) {
+        return std::nullopt;
+    }
+
 
     const auto object_identifier = reader.read_bytes(32);
     if (!object_identifier.has_value()) {
@@ -135,6 +158,7 @@ std::optional<hyper::CacheEntry> hyper::cache::decode_entry(BinaryReader& reader
     CacheEntry entry{
         .modified_time_ns = modified_time_ns.value(),
         .file_size = file_size.value(),
+        .mode = mode,
         .path = path.value(),
     };
     std::ranges::copy(object_identifier.value(), entry.obj_id.begin());

@@ -57,9 +57,20 @@ std::optional<hyper::CacheEntry> hyper::stage_file(const Repository& repository,
         return std::nullopt;
     }
 
+    const auto status = std::filesystem::status(file_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const auto permissions = status.permissions();
+    const auto owner_executable = (permissions & std::filesystem::perms::owner_exec) != std::filesystem::perms::none;
+    const auto group_executable = (permissions & std::filesystem::perms::group_exec) != std::filesystem::perms::none;
+    const auto others_executable = (permissions & std::filesystem::perms::others_exec) != std::filesystem::perms::none;
+
+    const auto mode = owner_executable || group_executable || others_executable ? FileMode::Executable:FileMode::Regular;
     return CacheEntry{
         .modified_time_ns = *modified_time,
         .file_size = static_cast<std::uint64_t>(file_size),
+        .mode = mode,
         .obj_id = obj_id->data(),
         .path = *relative_path,
     };
@@ -77,7 +88,7 @@ bool hyper::update_index(const Repository& repository, std::span<const CacheEntr
         }
         index.header.signature = FormatSignature;
         index.header.version = CurVersion;
-    }else {
+    } else {
         if (!std::filesystem::is_regular_file(index_path, ec) || ec) {
             return false;
         }

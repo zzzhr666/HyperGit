@@ -19,9 +19,15 @@ namespace hyper {
         std::array<std::byte, 32> index_checksum{};
     };
 
+    enum class FileMode : std::uint32_t {
+        Regular = 0100644,
+        Executable = 0100755,
+    };
+
     struct CacheEntry {
         std::int64_t modified_time_ns{};
         std::uint64_t file_size{};
+        FileMode mode{FileMode::Regular};
         std::array<std::byte, 32> obj_id{};
         fs::path path;
     };
