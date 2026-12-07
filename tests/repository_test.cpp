@@ -40,10 +40,11 @@ TEST(RepositoryTest, CreatesRepositoryAndObjectsDirectories) {
     ASSERT_TRUE(hyper::init_repository(temporary_directory.path()));
 
     EXPECT_TRUE(std::filesystem::is_directory(
-        temporary_directory.path() / ".hypergit"
+        temporary_directory.path() / hyper::RepositoryDirectoryName
     ));
     EXPECT_TRUE(std::filesystem::is_directory(
-        temporary_directory.path() / ".hypergit" / "objects"
+        temporary_directory.path() / hyper::RepositoryDirectoryName /
+            hyper::ObjectsDirectoryName
     ));
 }
 
@@ -54,7 +55,10 @@ TEST(RepositoryTest, CreatesMissingWorkTree) {
     ASSERT_TRUE(hyper::init_repository(work_tree));
 
     EXPECT_TRUE(std::filesystem::is_directory(work_tree));
-    EXPECT_TRUE(std::filesystem::is_directory(work_tree / ".hypergit" / "objects"));
+    EXPECT_TRUE(std::filesystem::is_directory(
+        work_tree / hyper::RepositoryDirectoryName /
+            hyper::ObjectsDirectoryName
+    ));
 }
 
 TEST(RepositoryTest, IsIdempotent) {
@@ -64,7 +68,8 @@ TEST(RepositoryTest, IsIdempotent) {
     ASSERT_TRUE(hyper::init_repository(temporary_directory.path()));
 
     EXPECT_TRUE(std::filesystem::is_directory(
-        temporary_directory.path() / ".hypergit" / "objects"
+        temporary_directory.path() / hyper::RepositoryDirectoryName /
+            hyper::ObjectsDirectoryName
     ));
 }
 
@@ -78,12 +83,15 @@ TEST(RepositoryTest, RejectsWorkTreeThatIsAFile) {
     file.close();
 
     EXPECT_FALSE(hyper::init_repository(work_tree));
-    EXPECT_FALSE(std::filesystem::exists(work_tree / ".hypergit"));
+    EXPECT_FALSE(std::filesystem::exists(
+        work_tree / hyper::RepositoryDirectoryName
+    ));
 }
 
 TEST(RepositoryTest, RejectsRepositoryDirectoryThatIsAFile) {
     TemporaryDirectory temporary_directory;
-    const auto repository_directory = temporary_directory.path() / ".hypergit";
+    const auto repository_directory =
+        temporary_directory.path() / hyper::RepositoryDirectoryName;
 
     std::ofstream file(repository_directory);
     ASSERT_TRUE(file.is_open());
@@ -91,13 +99,16 @@ TEST(RepositoryTest, RejectsRepositoryDirectoryThatIsAFile) {
     file.close();
 
     EXPECT_FALSE(hyper::init_repository(temporary_directory.path()));
-    EXPECT_FALSE(std::filesystem::exists(repository_directory / "objects"));
+    EXPECT_FALSE(std::filesystem::exists(
+        repository_directory / hyper::ObjectsDirectoryName
+    ));
 }
 
 TEST(RepositoryTest, RejectsObjectsDirectoryThatIsAFile) {
     TemporaryDirectory temporary_directory;
     const auto objects_directory =
-        temporary_directory.path() / ".hypergit" / "objects";
+        temporary_directory.path() / hyper::RepositoryDirectoryName /
+            hyper::ObjectsDirectoryName;
 
     std::filesystem::create_directories(objects_directory.parent_path());
     std::ofstream file(objects_directory);

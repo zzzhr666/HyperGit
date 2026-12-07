@@ -4,7 +4,9 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <vector>
 
+#include "hypergit/index/staging.hpp"
 #include "hypergit/repository/repository.hpp"
 
 namespace {
@@ -16,15 +18,17 @@ namespace {
     };
 
     int run_init(std::span<const std::string_view> args);
+    int run_add(std::span<const std::string_view> args);
 
     constexpr std::array Commands = {
-        CommandEntry{.name = "init", .handler = run_init}
+        CommandEntry{.name = "init", .handler = run_init},
+        CommandEntry{.name = "add", .handler = run_add},
     };
 
 
     int run_init(const std::span<const std::string_view> args) {
         if (args.size() > 1) {
-            std::cerr << std::format("too many arguments");
+            std::cerr << std::format("too many arguments\n");
             return 1;
         }
         const std::filesystem::path path = args.empty() ? std::filesystem::current_path() : args.front();
@@ -34,6 +38,37 @@ namespace {
         }
         std::cout << std::format("Initialized repository: {}\n", path.string());
         return 0;
+    }
+
+    int run_add(const std::span<const std::string_view> args) {
+        if (args.empty()) {
+            std::cerr << std::format("missing arguments\n");
+            return 1;
+        }
+        std::error_code ec;
+        auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("invalid path:{}\n", current_path.string());
+            return 1;
+        }
+        const auto repository_opt = hyper::find_repository(current_path);
+        if (!repository_opt.has_value()) {
+            std::cerr << std::format("failed to find hyperGit repository\n");
+            return 1;
+        }
+        const auto& repository = repository_opt.value();
+
+        std::vector<hyper::CacheEntry> entries;
+        entries.reserve(args.size());
+        for (const std::filesystem::path file : args) {
+            auto entry_opt = hyper::stage_file(repository, current_path, file);
+            if (!entry_opt.has_value()) {
+                std::cerr << std::format("failed to stage file: {}\n", file.string());
+                return 1;
+            }
+            entries.emplace_back(entry_opt.value());
+        }
+        return hyper::update_index(repository, entries) ? 0 : 1;
     }
 }
 

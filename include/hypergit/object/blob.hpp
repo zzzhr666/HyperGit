@@ -22,4 +22,6 @@ namespace hyper {
 
     std::optional<std::vector<std::byte>> read_blob(const std::filesystem::path& objects_root, const ObjectId& object_id);
 
+    std::optional<ObjectId> write_blob_from_file(const std::filesystem::path& objects_root, const std::filesystem::path& file_path);
+
 }

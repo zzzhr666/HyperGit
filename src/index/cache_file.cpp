@@ -2,11 +2,54 @@
 
 #include <fstream>
 #include <limits>
+#include <random>
 #include <system_error>
 #include <vector>
 
 
 #include <hypergit/index/cache_codec.hpp>
+
+namespace {
+    class TempFileGuard {
+    public:
+        explicit TempFileGuard(std::filesystem::path path) : file_path_(std::move(path)), active_(true) {}
+
+        ~TempFileGuard() {
+            if (!active_) {
+                return;
+            }
+            std::error_code ec;
+            std::filesystem::remove(file_path_, ec);
+        }
+
+        void release() noexcept {
+            active_ = false;
+        }
+
+    private:
+        std::filesystem::path file_path_;
+        bool active_;
+    };
+
+    std::optional<std::filesystem::path> generate_temp_path(const hyper::cache::fs::path& target_path) {
+        static std::mt19937_64 generator(std::random_device{}());
+
+        const auto parent = target_path.parent_path();
+        const auto prefix = target_path.filename().string() + ".tmp.";
+
+        for (int attempt = 0; attempt < 16; ++attempt) {
+            auto candidate = parent / (prefix + std::to_string(generator()));
+            std::error_code error;
+            if (!hyper::cache::fs::exists(candidate, error) && !error) {
+                return std::move(candidate);
+            }
+            if (error) {
+                return std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+}
 
 bool hyper::cache::write_cache_file(const fs::path& file_path, const CacheIndex& index) {
     const auto bytes = encode_cache(index);
@@ -14,7 +57,13 @@ bool hyper::cache::write_cache_file(const fs::path& file_path, const CacheIndex&
         return false;
     }
 
-    std::ofstream out_file(file_path, std::ios::binary | std::ios::trunc);
+    auto tmp_file_opt = generate_temp_path(file_path);
+    if (!tmp_file_opt.has_value()) {
+        return false;
+    }
+    const auto& tmp_file = tmp_file_opt.value();
+    TempFileGuard guard(tmp_file);
+    std::ofstream out_file(tmp_file, std::ios::binary | std::ios::trunc);
     if (!out_file.is_open()) {
         return false;
     }
@@ -22,14 +71,21 @@ bool hyper::cache::write_cache_file(const fs::path& file_path, const CacheIndex&
     if (!out_file) {
         return false;
     }
-
     out_file.flush();
     if (!out_file) {
         return false;
     }
-
     out_file.close();
-    return static_cast<bool>(out_file);
+    if (out_file.bad()) {
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp_file, file_path, ec);
+    if (ec) {
+        return false;
+    }
+    guard.release();
+    return true;
 }
 
 std::optional<hyper::CacheIndex> hyper::cache::read_cache_file(const fs::path& file_path) {
@@ -62,8 +118,7 @@ std::optional<hyper::CacheIndex> hyper::cache::read_cache_file(const fs::path& f
         reinterpret_cast<char*>(bytes.data()),
         static_cast<std::streamsize>(file_size)
     );
-    if (!in_file ||
-        in_file.gcount() != static_cast<std::streamsize>(file_size)) {
+    if (!in_file || in_file.gcount() != static_cast<std::streamsize>(file_size)) {
         return std::nullopt;
     }
 

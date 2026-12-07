@@ -15,6 +15,10 @@ namespace hyper {
 
         [[nodiscard]] std::string to_hex() const;
 
+        [[nodiscard]] std::array<std::byte,32> data() const {
+            return summary_;
+        }
+
         bool operator==(const ObjectId& other) const = default;
     private:
         explicit ObjectId(const std::array<std::byte,32>& bytes);

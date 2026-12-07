@@ -44,8 +44,11 @@ TEST(RepositoryDiscoveryTest, FindsRepositoryAtStartingDirectory) {
 
     ASSERT_TRUE(repository.has_value());
     EXPECT_EQ(repository->work_tree, work_tree);
-    EXPECT_EQ(repository->metadata_dir, work_tree / ".hypergit");
-    EXPECT_EQ(repository->objects_dir, work_tree / ".hypergit" / "objects");
+    EXPECT_EQ(repository->metadata_dir,
+              work_tree / hyper::RepositoryDirectoryName);
+    EXPECT_EQ(repository->objects_dir,
+              work_tree / hyper::RepositoryDirectoryName /
+                  hyper::ObjectsDirectoryName);
 }
 
 TEST(RepositoryDiscoveryTest, FindsNearestRepositoryFromNestedDirectory) {
@@ -62,8 +65,11 @@ TEST(RepositoryDiscoveryTest, FindsNearestRepositoryFromNestedDirectory) {
 
     ASSERT_TRUE(repository.has_value());
     EXPECT_EQ(repository->work_tree, inner_work_tree);
-    EXPECT_EQ(repository->metadata_dir, inner_work_tree / ".hypergit");
-    EXPECT_EQ(repository->objects_dir, inner_work_tree / ".hypergit" / "objects");
+    EXPECT_EQ(repository->metadata_dir,
+              inner_work_tree / hyper::RepositoryDirectoryName);
+    EXPECT_EQ(repository->objects_dir,
+              inner_work_tree / hyper::RepositoryDirectoryName /
+                  hyper::ObjectsDirectoryName);
 }
 
 TEST(RepositoryDiscoveryTest, ReturnsEmptyWhenNoRepositoryExists) {
@@ -84,7 +90,9 @@ TEST(RepositoryDiscoveryTest, ReturnsEmptyWhenStartingDirectoryDoesNotExist) {
 TEST(RepositoryDiscoveryTest, ReturnsEmptyWhenMetadataDirectoryIsIncomplete) {
     TemporaryDirectory temporary_directory;
     const auto work_tree = temporary_directory.path() / "incomplete";
-    ASSERT_TRUE(std::filesystem::create_directories(work_tree / ".hypergit"));
+    ASSERT_TRUE(std::filesystem::create_directories(
+        work_tree / hyper::RepositoryDirectoryName
+    ));
 
     EXPECT_FALSE(hyper::find_repository(work_tree).has_value());
 }

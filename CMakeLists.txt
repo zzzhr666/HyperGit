@@ -48,6 +48,7 @@ set(HYPERGIT_SOURCES
         src/repository/repository.cpp
         src/storage/compression.cpp
         src/command/command.cpp
+        src/index/staging.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -84,6 +85,9 @@ add_executable(HyperGitTests
         tests/object_store_test.cpp
         tests/repository_test.cpp
         tests/repository_discovery_test.cpp
+        tests/repository_path_test.cpp
+        tests/staging_test.cpp
+        tests/index_update_test.cpp
         tests/sha256_test.cpp
         tests/command_test.cpp
 )

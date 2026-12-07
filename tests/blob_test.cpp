@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +51,21 @@ std::vector<std::byte> expected_blob(
     result.insert(result.end(), std::byte{'\0'});
     result.insert(result.end(), content.begin(), content.end());
     return result;
+}
+
+void write_file(
+    const std::filesystem::path& path,
+    const std::span<const std::byte> content
+) {
+    std::ofstream file(path, std::ios::binary);
+    ASSERT_TRUE(file.is_open());
+    if (!content.empty()) {
+        file.write(
+            reinterpret_cast<const char*>(content.data()),
+            static_cast<std::streamsize>(content.size())
+        );
+    }
+    ASSERT_TRUE(file.good());
 }
 
 } // namespace
@@ -276,4 +292,71 @@ TEST(BlobTest, RejectsObjectWithInvalidBlobEncoding) {
     const auto actual = hyper::read_blob(store.path(), *object_id);
 
     EXPECT_FALSE(actual.has_value());
+}
+
+TEST(BlobTest, WritesEmptyFileAsBlob) {
+    TemporaryObjectStore store;
+    const auto file_path = store.path() / "empty";
+    const std::vector<std::byte> content;
+    write_file(file_path, content);
+
+    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+
+    ASSERT_TRUE(object_id.has_value());
+    const auto actual = hyper::read_blob(store.path(), *object_id);
+    ASSERT_TRUE(actual.has_value());
+    EXPECT_EQ(*actual, content);
+}
+
+TEST(BlobTest, WritesTextFileAsBlob) {
+    TemporaryObjectStore store;
+    const auto file_path = store.path() / "text";
+    const auto content = bytes_of("hypergit\n");
+    write_file(file_path, content);
+
+    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+    const auto expected_id = hyper::calculate_blob_id(content);
+
+    ASSERT_TRUE(object_id.has_value());
+    ASSERT_TRUE(expected_id.has_value());
+    EXPECT_EQ(*object_id, *expected_id);
+}
+
+TEST(BlobTest, WritesBinaryFileAsBlob) {
+    TemporaryObjectStore store;
+    const auto file_path = store.path() / "binary";
+    const std::array content{
+        std::byte{0x00},
+        std::byte{0x7F},
+        std::byte{0xFF},
+        std::byte{0x00},
+    };
+    write_file(file_path, content);
+
+    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+
+    ASSERT_TRUE(object_id.has_value());
+    const auto actual = hyper::read_blob(store.path(), *object_id);
+    ASSERT_TRUE(actual.has_value());
+    EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
+}
+
+TEST(BlobTest, WritingMissingFileFails) {
+    TemporaryObjectStore store;
+
+    EXPECT_FALSE(hyper::write_blob_from_file(
+        store.path(),
+        store.path() / "missing"
+    ).has_value());
+}
+
+TEST(BlobTest, WritingDirectoryFails) {
+    TemporaryObjectStore store;
+    const auto directory_path = store.path() / "directory";
+    ASSERT_TRUE(std::filesystem::create_directory(directory_path));
+
+    EXPECT_FALSE(hyper::write_blob_from_file(
+        store.path(),
+        directory_path
+    ).has_value());
 }

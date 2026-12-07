@@ -1,13 +1,9 @@
 #include <hypergit/repository/repository.hpp>
 
-namespace {
-    const std::filesystem::path DefaultDir = ".hypergit";
-    const std::filesystem::path ObjectDirName = "objects";
-}
-
 bool hyper::init_repository(const std::filesystem::path& work_tree) {
     std::error_code err;
-    const auto objects_dir = work_tree / DefaultDir / ObjectDirName;
+    const auto objects_dir =
+        work_tree / RepositoryDirectoryName / ObjectsDirectoryName;
     std::filesystem::create_directories(objects_dir, err);
     return !err;
 }
@@ -24,8 +20,8 @@ std::optional<hyper::Repository> hyper::find_repository(const std::filesystem::p
     }
 
     while (true) {
-        const auto metadata_dir = current_dir / DefaultDir;
-        const auto objects_dir = metadata_dir / ObjectDirName;
+        const auto metadata_dir = current_dir / RepositoryDirectoryName;
+        const auto objects_dir = metadata_dir / ObjectsDirectoryName;
         const bool objects_exist = std::filesystem::exists(objects_dir, ec);
         if (ec) {
             return std::nullopt;
@@ -48,4 +44,26 @@ std::optional<hyper::Repository> hyper::find_repository(const std::filesystem::p
         }
         current_dir = std::move(parent_dir);
     }
+}
+
+std::optional<std::filesystem::path> hyper::to_repo_path(const Repository& repository, const std::filesystem::path& working_directory, const std::filesystem::path& input_path) {
+    std::error_code ec;
+    const auto norm_root = std::filesystem::weakly_canonical(repository.work_tree, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const auto norm_cwd = std::filesystem::weakly_canonical(working_directory, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    const auto combined = norm_cwd / input_path;
+    const auto norm_target = std::filesystem::weakly_canonical(combined, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    auto relative_path = norm_target.lexically_relative(norm_root);
+    if (relative_path.empty() || *relative_path.begin() == "..") {
+        return std::nullopt;
+    }
+    return relative_path;
 }

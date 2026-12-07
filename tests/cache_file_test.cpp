@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -61,9 +63,32 @@ hyper::CacheIndex sample_index() {
     hyper::CacheIndex index;
     index.header.signature = hyper::FormatSignature;
     index.header.version = hyper::CurVersion;
-    index.entries.push_back(sample_entry("src/你好.txt"));
     index.entries.push_back(sample_entry("README.md"));
+    index.entries.push_back(sample_entry("src/你好.txt"));
     return index;
+}
+
+std::vector<char> read_file_bytes(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    EXPECT_TRUE(input.is_open());
+
+    return {
+        std::istreambuf_iterator<char>(input),
+        std::istreambuf_iterator<char>()
+    };
+}
+
+bool has_temporary_file_for(
+    const std::filesystem::path& target_path
+) {
+    const auto prefix = target_path.filename().string() + ".tmp.";
+    for (const auto& entry :
+         std::filesystem::directory_iterator(target_path.parent_path())) {
+        if (entry.path().filename().string().starts_with(prefix)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -82,8 +107,8 @@ TEST(CacheFileTest, WritesAndReadsCacheFile) {
     EXPECT_EQ(actual->header.version, hyper::CurVersion);
     EXPECT_EQ(actual->header.entry_count, 2U);
     ASSERT_EQ(actual->entries.size(), 2U);
-    EXPECT_EQ(actual->entries[0].path, path_from_utf8("src/你好.txt"));
-    EXPECT_EQ(actual->entries[1].path, path_from_utf8("README.md"));
+    EXPECT_EQ(actual->entries[0].path, path_from_utf8("README.md"));
+    EXPECT_EQ(actual->entries[1].path, path_from_utf8("src/你好.txt"));
 }
 
 TEST(CacheFileTest, FailsWhenFileDoesNotExist) {
@@ -142,4 +167,50 @@ TEST(CacheFileTest, FailsWhenFileContentsAreModified) {
     stream.close();
 
     EXPECT_FALSE(hyper::cache::read_cache_file(file).has_value());
+}
+
+TEST(CacheFileTest, ReplacesExistingCacheFile) {
+    TemporaryDirectory directory;
+    const auto file = directory.path() / "index";
+    auto first = sample_index();
+    first.entries = {sample_entry("old.txt")};
+    auto second = sample_index();
+    second.entries = {sample_entry("new.txt")};
+
+    ASSERT_TRUE(hyper::cache::write_cache_file(file, first));
+    ASSERT_TRUE(hyper::cache::write_cache_file(file, second));
+
+    const auto actual = hyper::cache::read_cache_file(file);
+    ASSERT_TRUE(actual.has_value());
+    ASSERT_EQ(actual->entries.size(), 1U);
+    EXPECT_EQ(actual->entries.front().path, path_from_utf8("new.txt"));
+    EXPECT_FALSE(has_temporary_file_for(file));
+}
+
+TEST(CacheFileTest, EncodingFailurePreservesExistingCacheFile) {
+    TemporaryDirectory directory;
+    const auto file = directory.path() / "index";
+    const auto original = sample_index();
+    ASSERT_TRUE(hyper::cache::write_cache_file(file, original));
+    const auto original_bytes = read_file_bytes(file);
+
+    auto invalid = sample_index();
+    invalid.entries.push_back(sample_entry(""));
+
+    EXPECT_FALSE(hyper::cache::write_cache_file(file, invalid));
+    EXPECT_EQ(read_file_bytes(file), original_bytes);
+    EXPECT_FALSE(has_temporary_file_for(file));
+}
+
+TEST(CacheFileTest, RenameFailureCleansTemporaryFile) {
+    TemporaryDirectory directory;
+    const auto target_directory = directory.path() / "index";
+    ASSERT_TRUE(std::filesystem::create_directory(target_directory));
+
+    EXPECT_FALSE(hyper::cache::write_cache_file(
+        target_directory,
+        sample_index()
+    ));
+    EXPECT_TRUE(std::filesystem::is_directory(target_directory));
+    EXPECT_FALSE(has_temporary_file_for(target_directory));
 }

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -72,4 +74,30 @@ std::optional<std::vector<std::byte>> hyper::read_blob(const std::filesystem::pa
     }
     const auto blob_content_view = std::span(blob_content.value());
     return decode_blob(blob_content_view);
+}
+
+std::optional<hyper::ObjectId> hyper::write_blob_from_file(const std::filesystem::path& objects_root, const std::filesystem::path& file_path) {
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file_path, ec) || ec) {
+        return std::nullopt;
+    }
+    const auto file_size = std::filesystem::file_size(file_path, ec);
+    if (ec || file_size > std::numeric_limits<std::size_t>::max() || file_size > std::numeric_limits<std::streamsize>::max()) {
+        return std::nullopt;
+    }
+
+    const auto buffer_size = static_cast<std::size_t>(file_size);
+    const auto read_size = static_cast<std::streamsize>(file_size);
+    std::ifstream in(file_path, std::ios::binary);
+    if (!in.is_open()) {
+        return std::nullopt;
+    }
+    std::vector<std::byte> content(buffer_size);
+    if (read_size != 0) {
+        in.read(reinterpret_cast<char*>(content.data()), read_size);
+    }
+    if (in.bad() || in.gcount() != read_size) {
+        return std::nullopt;
+    }
+    return write_blob(objects_root, content);
 }

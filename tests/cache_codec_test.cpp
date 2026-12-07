@@ -211,8 +211,8 @@ TEST(CacheCodecTest, ReadsCacheWrittenByWriter) {
     hyper::CacheIndex expected;
     expected.header.signature = hyper::FormatSignature;
     expected.header.version = 1;
-    expected.entries.push_back(sample_entry());
     expected.entries.push_back(sample_entry("README.md"));
+    expected.entries.push_back(sample_entry());
 
     const auto bytes = hyper::cache::encode_cache(expected);
     const auto actual = hyper::cache::decode_cache(bytes);
@@ -222,8 +222,8 @@ TEST(CacheCodecTest, ReadsCacheWrittenByWriter) {
     EXPECT_EQ(actual->header.version, 1U);
     EXPECT_EQ(actual->header.entry_count, 2U);
     ASSERT_EQ(actual->entries.size(), 2U);
-    EXPECT_EQ(actual->entries[0].path, path_from_utf8("src/你好.txt"));
-    EXPECT_EQ(actual->entries[1].path, path_from_utf8("README.md"));
+    EXPECT_EQ(actual->entries[0].path, path_from_utf8("README.md"));
+    EXPECT_EQ(actual->entries[1].path, path_from_utf8("src/你好.txt"));
 }
 
 TEST(CacheCodecTest, RejectsCacheWithModifiedEntryBytes) {
