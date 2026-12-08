@@ -20,9 +20,16 @@ namespace hyper {
 
         [[nodiscard]] std::optional<std::vector<std::byte>> read_bytes(std::size_t size);
 
+        [[nodiscard]] std::optional<std::vector<std::byte>> read_until(std::byte byte);
+
         [[nodiscard]] std::size_t position() const noexcept {
             return position_;
         }
+
+        [[nodiscard]] bool empty() const noexcept {
+            return position_ == buffer_.size();
+        }
+
 
     private:
         std::size_t position_{};

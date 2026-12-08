@@ -91,6 +91,7 @@ add_executable(HyperGitTests
         tests/staging_test.cpp
         tests/index_update_test.cpp
         tests/sha256_test.cpp
+        tests/object_id_test.cpp
         tests/command_test.cpp
 )
 

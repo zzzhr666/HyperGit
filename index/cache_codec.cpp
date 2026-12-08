@@ -59,7 +59,7 @@ namespace {
 
     constexpr std::array<hyper::FileMode, 2> modes{{hyper::FileMode::Regular, hyper::FileMode::Executable}};
 
-    constexpr bool isValidMode(hyper::FileMode value) {
+    constexpr bool is_valid_mode(hyper::FileMode value) {
         return std::ranges::any_of(modes, [value](const hyper::FileMode& mode) {
             return value == mode;
         });
@@ -107,7 +107,7 @@ bool hyper::cache::encode_entry(BinaryWriter& writer, const CacheEntry& entry) {
         return false;
     }
 
-    if (!isValidMode(entry.mode)) {
+    if (!is_valid_mode(entry.mode)) {
         return false;
     }
 
@@ -135,7 +135,7 @@ std::optional<hyper::CacheEntry> hyper::cache::decode_entry(BinaryReader& reader
         return std::nullopt;
     }
     const auto mode = static_cast<FileMode>(mode_opt.value());
-    if (!isValidMode(mode)) {
+    if (!is_valid_mode(mode)) {
         return std::nullopt;
     }
 

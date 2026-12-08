@@ -18,7 +18,10 @@ std::optional<hyper::ObjectId> hyper::write_object(const fs::path& objects_root,
         return std::nullopt;
     }
     auto obj_id = ObjectId::from_digest(sha256.value());
-    auto file_path = object_store_path(objects_root, obj_id);
+    if (!obj_id.has_value()) {
+        return std::nullopt;
+    }
+    auto file_path = object_store_path(objects_root, *obj_id);
     std::error_code ec;
     if (fs::create_directories(file_path.parent_path(), ec); ec) {
         return std::nullopt;
@@ -72,7 +75,9 @@ std::optional<std::vector<std::byte>> hyper::read_object(const fs::path& objects
     if (!sha256.has_value()) {
         return std::nullopt;
     }
-    if (ObjectId::from_digest(sha256.value()) != object_id) {
+    const auto calculated_object_id = ObjectId::from_digest(sha256.value());
+    if (!calculated_object_id.has_value() ||
+        *calculated_object_id != object_id) {
         return std::nullopt;
     }
     return decompressed.value();

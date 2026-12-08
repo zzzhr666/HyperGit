@@ -96,7 +96,8 @@ TEST(StagingTest, StagesBinaryFileAndWritesBlob) {
 
     auto object_id_bytes = entry->obj_id;
     const auto object_id = hyper::ObjectId::from_digest(object_id_bytes);
-    const auto blob = hyper::read_blob(repository.objects_dir, object_id);
+    ASSERT_TRUE(object_id.has_value());
+    const auto blob = hyper::read_blob(repository.objects_dir, *object_id);
     ASSERT_TRUE(blob.has_value());
     EXPECT_EQ(*blob, std::vector<std::byte>(content.begin(), content.end()));
 }

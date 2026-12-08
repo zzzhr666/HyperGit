@@ -1,5 +1,6 @@
 #include "serialization/binary_reader.hpp"
 
+#include <algorithm>
 #include <bit>
 
 std::optional<std::uint32_t> hyper::BinaryReader::read_uint32() {
@@ -68,4 +69,18 @@ std::optional<std::vector<std::byte>> hyper::BinaryReader::read_bytes(const std:
     );
     position_ += size;
     return result;
+}
+
+std::optional<std::vector<std::byte>> hyper::BinaryReader::read_until(std::byte byte) {
+    const auto pos = std::find(buffer_.begin() + static_cast<std::ptrdiff_t>(position_), buffer_.end(), byte);
+    if (pos == buffer_.end()) {
+        return std::nullopt;
+    }
+    const auto size = std::distance(buffer_.begin() + static_cast<std::ptrdiff_t>(position_), pos);
+    auto bytes = read_bytes(size);
+    if (!bytes.has_value()) {
+        return std::nullopt;
+    }
+    ++position_;
+    return bytes;
 }

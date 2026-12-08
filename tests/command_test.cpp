@@ -182,14 +182,16 @@ TEST(CommandTest, AddStagesAllFilesAndWritesOneSortedIndex) {
     auto binary_digest = index->entries[1].obj_id;
     const auto readme_id = hyper::ObjectId::from_digest(readme_digest);
     const auto binary_id = hyper::ObjectId::from_digest(binary_digest);
+    ASSERT_TRUE(readme_id.has_value());
+    ASSERT_TRUE(binary_id.has_value());
     EXPECT_EQ(
-        hyper::read_blob(objects_dir, readme_id),
+        hyper::read_blob(objects_dir, *readme_id),
         std::optional<std::vector<std::byte>>(
             std::vector<std::byte>(readme_content.begin(), readme_content.end())
         )
     );
     EXPECT_EQ(
-        hyper::read_blob(objects_dir, binary_id),
+        hyper::read_blob(objects_dir, *binary_id),
         std::optional<std::vector<std::byte>>(
             std::vector<std::byte>(binary_content.begin(), binary_content.end())
         )

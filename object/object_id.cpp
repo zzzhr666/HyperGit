@@ -12,7 +12,11 @@ std::optional<hyper::ObjectId> hyper::ObjectId::from_hex(const std::string_view 
     return ObjectId{bytes.value()};
 }
 
-hyper::ObjectId hyper::ObjectId::from_digest(const std::span<std::byte, 32> digest) {
+std::optional<hyper::ObjectId> hyper::ObjectId::from_digest(const std::span<const std::byte> digest) {
+    if (digest.size() != 32) {
+        return std::nullopt;
+    }
+
     std::array<std::byte, 32> bytes{};
     std::ranges::copy(digest, bytes.begin());
     return ObjectId{bytes};

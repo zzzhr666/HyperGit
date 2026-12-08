@@ -11,7 +11,9 @@ namespace hyper {
     public:
         static std::optional<ObjectId> from_hex(std::string_view hex_summary);
 
-        static ObjectId from_digest(std::span<std::byte,32> digest);
+        static std::optional<ObjectId> from_digest(
+            std::span<const std::byte> digest
+        );
 
         [[nodiscard]] std::string to_hex() const;
 
