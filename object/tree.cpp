@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <unordered_map>
 
 #include "serialization/binary_reader.hpp"
 #include "serialization/binary_writer.hpp"
@@ -24,7 +25,7 @@ namespace {
         std::uint32_t value{};
         const auto start = reinterpret_cast<const char*>(mode_text.data());
         const auto end = start + mode_text.size();
-        if (auto [ptr,ec] = std::from_chars(start, end, value,8); ec != std::errc{} || ptr != end) {
+        if (auto [ptr,ec] = std::from_chars(start, end, value, 8); ec != std::errc{} || ptr != end) {
             return std::nullopt;
         }
         return static_cast<hyper::TreeEntryMode>(value);
@@ -97,7 +98,7 @@ namespace {
         }
         return hyper::TreeEntry{
             .mode = valid_mode,
-            .name = std::string{reinterpret_cast<const char*>(name.data()),name.size()},
+            .name = std::string{reinterpret_cast<const char*>(name.data()), name.size()},
             .object_id = object_id.value(),
         };
     }
@@ -152,6 +153,88 @@ namespace {
         }
         return tree;
     }
+
+    std::optional<hyper::TreeEntryMode> mapping_file_mode_to_entry_mode(hyper::FileMode mode) noexcept {
+        switch (mode) {
+        case hyper::FileMode::Executable:
+            return hyper::TreeEntryMode::ExecutableBlob;
+        case hyper::FileMode::Regular:
+            return hyper::TreeEntryMode::RegularBlob;
+        default:
+            return std::nullopt;
+        }
+    }
+
+    using EntryPointers = std::vector<const hyper::CacheEntry*>;
+
+    std::optional<hyper::ObjectId> write_tree_directory(const std::filesystem::path& objects_root, const EntryPointers& entries, std::size_t depth) {
+        hyper::Tree tree;
+        std::unordered_map<std::string, const hyper::CacheEntry*> files;
+        std::unordered_map<std::string, EntryPointers> directories;
+        for (const auto& entry : entries) {
+            auto component = entry->path.begin();
+            for (std::size_t i = 0; i < depth; ++i) {
+                if (component == entry->path.end()) {
+                    return std::nullopt;
+                }
+                ++component;
+            }
+            if (component == entry->path.end()) {
+                return std::nullopt;
+            }
+            auto utf8 = component->generic_u8string();
+            auto name = std::string{reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+            auto next_component = component;
+            ++next_component;
+            if (next_component == entry->path.end()) {
+                if (directories.contains(name)) {
+                    return std::nullopt;
+                }
+                auto [it,ok] = files.emplace(name, entry);
+                if (!ok) {
+                    return std::nullopt;
+                }
+            } else {
+                if (files.contains(name)) {
+                    return std::nullopt;
+                }
+                directories[name].push_back(entry);
+            }
+        }
+        for (const auto& [name,entry] : files) {
+            auto obj_id = hyper::ObjectId::from_digest(entry->obj_id);
+            if (!obj_id.has_value()) {
+                return std::nullopt;
+            }
+            auto mode_opt = mapping_file_mode_to_entry_mode(entry->mode);
+            if (!mode_opt.has_value()) {
+                return std::nullopt;
+            }
+            auto new_entry = hyper::TreeEntry{
+                .mode = mode_opt.value(),
+                .name = name,
+                .object_id = obj_id.value(),
+            };
+            if (!tree.insert(new_entry)) {
+                return std::nullopt;
+            }
+        }
+        for (const auto& [name,child_entries] : directories) {
+            auto child_id = write_tree_directory(objects_root, child_entries, depth + 1);
+            if (!child_id.has_value()) {
+                return std::nullopt;
+            }
+            auto new_entry = hyper::TreeEntry{
+                .mode = hyper::TreeEntryMode::Directory,
+                .name = name,
+                .object_id = child_id.value(),
+            };
+            if (!tree.insert(new_entry)) {
+                return std::nullopt;
+            }
+        }
+        return hyper::write_tree(objects_root, tree);
+    }
 }
 
 bool hyper::Tree::insert(const TreeEntry& entry) {
@@ -192,7 +275,7 @@ std::optional<std::vector<std::byte>> hyper::encode_tree(const Tree& tree) {
 
 std::optional<hyper::Tree> hyper::decode_tree(std::span<const std::byte> encoded) {
     BinaryReader reader{encoded};
-    auto header = reader.read_bytes(TreeHead.size());
+    const auto header = reader.read_bytes(TreeHead.size());
     if (!header.has_value()) {
         return std::nullopt;
     }
@@ -236,13 +319,22 @@ std::optional<hyper::ObjectId> hyper::write_tree(const std::filesystem::path& ob
     if (!tree_opt.has_value()) {
         return std::nullopt;
     }
-    return write_object(objects_root,tree_opt.value());
+    return write_object(objects_root, tree_opt.value());
 }
 
 std::optional<hyper::Tree> hyper::read_tree(const std::filesystem::path& objects_root, const ObjectId& object_id) {
-    auto obj_opt = read_object(objects_root,object_id);
+    auto obj_opt = read_object(objects_root, object_id);
     if (!obj_opt.has_value()) {
         return std::nullopt;
     }
     return decode_tree(obj_opt.value());
+}
+
+std::optional<hyper::ObjectId> hyper::write_tree_from_index(const std::filesystem::path& objects_root, std::span<const CacheEntry> entries) {
+    EntryPointers entry_pointers;
+    entry_pointers.reserve(entries.size());
+    for (const auto& entry : entries) {
+        entry_pointers.emplace_back(&entry);
+    }
+    return write_tree_directory(objects_root, entry_pointers, 0);
 }

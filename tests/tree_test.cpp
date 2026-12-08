@@ -66,6 +66,31 @@ hyper::Tree make_tree(
     return tree;
 }
 
+hyper::CacheEntry make_cache_entry(
+    const std::filesystem::path& path,
+    const hyper::FileMode mode,
+    const std::string_view object_id_hex
+) {
+    const auto object_id = object_id_from_hex(object_id_hex);
+    return {
+        .mode = mode,
+        .obj_id = object_id.data(),
+        .path = path,
+    };
+}
+
+const hyper::TreeEntry* find_entry(
+    const hyper::Tree& tree,
+    const std::string_view name
+) {
+    for (const auto& entry : tree.entries()) {
+        if (entry.name == name) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
 void append_ascii(
     std::vector<std::byte>& destination,
     const std::string_view text
@@ -454,5 +479,92 @@ TEST(TreeTest, RejectsStoredObjectThatIsNotAnEncodedTree) {
     ASSERT_TRUE(object_id.has_value());
 
     EXPECT_FALSE(hyper::read_tree(store.path(), *object_id).has_value());
+}
+
+TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
+    TemporaryObjectStore store;
+    const std::array entries{
+        make_cache_entry(
+            "README.md",
+            hyper::FileMode::Regular,
+            "01010101010101010101010101010101"
+            "01010101010101010101010101010101"
+        ),
+        make_cache_entry(
+            std::filesystem::path("src") / "main.cpp",
+            hyper::FileMode::Executable,
+            "02020202020202020202020202020202"
+            "02020202020202020202020202020202"
+        ),
+        make_cache_entry(
+            std::filesystem::path("src") / "lib" / "text.cpp",
+            hyper::FileMode::Regular,
+            "03030303030303030303030303030303"
+            "03030303030303030303030303030303"
+        ),
+    };
+
+    const auto root_id = hyper::write_tree_from_index(store.path(), entries);
+
+    ASSERT_TRUE(root_id.has_value());
+    const auto root = hyper::read_tree(store.path(), *root_id);
+    ASSERT_TRUE(root.has_value());
+    ASSERT_EQ(root->entries().size(), 2U);
+    const auto* readme = find_entry(*root, "README.md");
+    const auto* src = find_entry(*root, "src");
+    ASSERT_NE(readme, nullptr);
+    ASSERT_NE(src, nullptr);
+    EXPECT_EQ(readme->mode, hyper::TreeEntryMode::RegularBlob);
+    EXPECT_EQ(src->mode, hyper::TreeEntryMode::Directory);
+
+    const auto src_tree = hyper::read_tree(store.path(), src->object_id);
+    ASSERT_TRUE(src_tree.has_value());
+    ASSERT_EQ(src_tree->entries().size(), 2U);
+    const auto* main = find_entry(*src_tree, "main.cpp");
+    const auto* lib = find_entry(*src_tree, "lib");
+    ASSERT_NE(main, nullptr);
+    ASSERT_NE(lib, nullptr);
+    EXPECT_EQ(main->mode, hyper::TreeEntryMode::ExecutableBlob);
+    EXPECT_EQ(lib->mode, hyper::TreeEntryMode::Directory);
+
+    const auto lib_tree = hyper::read_tree(store.path(), lib->object_id);
+    ASSERT_TRUE(lib_tree.has_value());
+    ASSERT_EQ(lib_tree->entries().size(), 1U);
+    EXPECT_EQ(lib_tree->entries().front().name, "text.cpp");
+    EXPECT_EQ(
+        lib_tree->entries().front().mode,
+        hyper::TreeEntryMode::RegularBlob
+    );
+}
+
+TEST(TreeTest, WriteTreeFromIndexRejectsDuplicateAndConflictingPaths) {
+    TemporaryObjectStore store;
+    const auto first = make_cache_entry(
+        "same.txt",
+        hyper::FileMode::Regular,
+        "04040404040404040404040404040404"
+        "04040404040404040404040404040404"
+    );
+    const auto duplicate = make_cache_entry(
+        "same.txt",
+        hyper::FileMode::Executable,
+        "05050505050505050505050505050505"
+        "05050505050505050505050505050505"
+    );
+    const auto directory_conflict = make_cache_entry(
+        std::filesystem::path("same.txt") / "child.txt",
+        hyper::FileMode::Regular,
+        "06060606060606060606060606060606"
+        "06060606060606060606060606060606"
+    );
+
+    EXPECT_FALSE(hyper::write_tree_from_index(
+        store.path(),
+        std::array{first, duplicate}
+    ).has_value());
+    EXPECT_FALSE(hyper::write_tree_from_index(
+        store.path(),
+        std::array{first, directory_conflict}
+    ).has_value());
 }
 

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "object_id.hpp"
+#include "index/cache.hpp"
 
 
 namespace hyper {
@@ -44,7 +45,9 @@ namespace hyper {
 
     std::optional<Tree> decode_tree(std::span<const std::byte> encoded);
 
-    std::optional<ObjectId> write_tree(const std::filesystem::path& objects_root,const Tree& tree);
+    std::optional<ObjectId> write_tree(const std::filesystem::path& objects_root, const Tree& tree);
 
-    std::optional<Tree>read_tree(const std::filesystem::path& objects_root,const ObjectId& object_id);
+    std::optional<Tree> read_tree(const std::filesystem::path& objects_root, const ObjectId& object_id);
+
+    std::optional<ObjectId> write_tree_from_index(const std::filesystem::path& objects_root, std::span<const CacheEntry> entries);
 }
