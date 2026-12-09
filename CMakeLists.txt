@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(HyperGit)
+project(hyperGit)
 
 # ---------------------------------------------------------------------------
 # Project-wide settings
@@ -54,6 +54,7 @@ set(HYPERGIT_SOURCES
         repository/reference.cpp
         repository/config.cpp
         repository/commit_service.cpp
+        repository/history_service.cpp
         command/command.cpp
         utility/temp_file_guard.cpp
 )
@@ -73,8 +74,8 @@ target_link_libraries(HyperGitCore
         Zstd::Zstd
 )
 
-add_executable(HyperGit main.cpp)
-target_link_libraries(HyperGit PRIVATE HyperGitCore)
+add_executable(hyperGit main.cpp)
+target_link_libraries(hyperGit PRIVATE HyperGitCore)
 
 # ---------------------------------------------------------------------------
 # Tests
@@ -96,6 +97,7 @@ add_executable(HyperGitTests
         tests/reference_test.cpp
         tests/config_test.cpp
         tests/commit_service_test.cpp
+        tests/history_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp

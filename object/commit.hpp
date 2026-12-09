@@ -44,6 +44,7 @@ namespace hyper {
         std::byte{'c'}, std::byte{'o'}, std::byte{'m'}, std::byte{'m'}, std::byte{'i'}, std::byte{'t'}, std::byte{'t'}, std::byte{'e'}, std::byte{'r'}, std::byte{' '}
     };
 
+    std::string format_offset_hhmm(std::int32_t offset_minutes);
 
     std::optional<std::vector<std::byte>> encode_commit(const Commit& commit);
 

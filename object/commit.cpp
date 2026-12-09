@@ -106,13 +106,6 @@ namespace {
         return text.front() == '-' ? -offset : offset;
     }
 
-    std::string format_offset_hhmm(const std::int32_t offset_minutes) {
-        char sign = offset_minutes < 0 ? '-' : '+';
-        const int abs = std::abs(offset_minutes);
-        int hour = abs / 60;
-        int min = abs % 60;
-        return std::format("{}{:02d}{:02d}", sign, hour, min);
-    }
 
     std::optional<hyper::ObjectId> parse_object_id(const std::string_view text) {
         const auto object_id = hyper::ObjectId::from_hex(text);
@@ -128,7 +121,7 @@ namespace {
         const std::string_view timestamp{buffer.data(), ptr};
         std::string res;
         res.append(signature.name).append(" <").append(signature.email).append("> ").append(timestamp).append(" ").
-            append(format_offset_hhmm(signature.utc_offset_minutes)).append("\n");
+            append(hyper::format_offset_hhmm(signature.utc_offset_minutes)).append("\n");
         writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(res.data()), res.size()});
     }
 
@@ -185,6 +178,16 @@ namespace {
         return signature;
     }
 }
+
+
+std::string hyper::format_offset_hhmm(const std::int32_t offset_minutes) {
+    char sign = offset_minutes < 0 ? '-' : '+';
+    const int abs = std::abs(offset_minutes);
+    int hour = abs / 60;
+    int min = abs % 60;
+    return std::format("{}{:02d}{:02d}", sign, hour, min);
+}
+
 
 std::optional<std::vector<std::byte>> hyper::encode_commit(const Commit& commit) {
     if (!is_valid_commit(commit)) {

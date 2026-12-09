@@ -423,3 +423,88 @@ TEST(CommandTest, CommitRejectsInvalidArgumentsAndMissingIdentity) {
     ASSERT_TRUE(current.has_value());
     EXPECT_FALSE(current->object_id.has_value());
 }
+
+TEST(CommandTest, LogPrintsLinearHistoryNewestFirst) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "README.md", std::array{std::byte{'1'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"README.md"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+
+    constexpr std::array<std::string_view, 2> first_commit_args = {
+        "-m",
+        "first snapshot",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", first_commit_args), 0);
+    const auto first_commit_output = testing::internal::GetCapturedStdout();
+    ASSERT_EQ(first_commit_output.size(), 65U);
+    const auto first_id = first_commit_output.substr(
+        0,
+        first_commit_output.size() - 1
+    );
+
+    write_file(repository_path / "README.md", std::array{std::byte{'2'}});
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+
+    constexpr std::array<std::string_view, 2> second_commit_args = {
+        "-m",
+        "second snapshot",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", second_commit_args), 0);
+    const auto second_commit_output = testing::internal::GetCapturedStdout();
+    ASSERT_EQ(second_commit_output.size(), 65U);
+    const auto second_id = second_commit_output.substr(
+        0,
+        second_commit_output.size() - 1
+    );
+
+    const std::span<const std::string_view> log_args;
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("log", log_args), 0);
+    const auto output = testing::internal::GetCapturedStdout();
+
+    const auto second_position = output.find("commit " + second_id);
+    const auto first_position = output.find("commit " + first_id);
+    ASSERT_NE(second_position, std::string::npos);
+    ASSERT_NE(first_position, std::string::npos);
+    EXPECT_LT(second_position, first_position);
+    EXPECT_NE(output.find("Author: Ada Lovelace <ada@example.com>"), std::string::npos);
+    EXPECT_NE(output.find("first snapshot"), std::string::npos);
+    EXPECT_NE(output.find("second snapshot"), std::string::npos);
+}
+
+TEST(CommandTest, LogPrintsNothingForUnbornHeadAndRejectsInvalidInvocation) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        const std::span<const std::string_view> no_args;
+        testing::internal::CaptureStdout();
+        EXPECT_EQ(hyper::command::dispatch("log", no_args), 0);
+        EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+
+        constexpr std::array<std::string_view, 1> unexpected_args = {
+            "unexpected",
+        };
+        EXPECT_NE(hyper::command::dispatch("log", unexpected_args), 0);
+    }
+
+    {
+        CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
+        const std::span<const std::string_view> no_args;
+        EXPECT_NE(hyper::command::dispatch("log", no_args), 0);
+    }
+}

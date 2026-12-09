@@ -12,6 +12,7 @@
 #include "object/commit.hpp"
 #include "object/tree.hpp"
 #include "repository/commit_service.hpp"
+#include "repository/history_service.hpp"
 #include "repository/repository.hpp"
 
 namespace {
@@ -26,12 +27,30 @@ namespace {
     int run_add(std::span<const std::string_view> args);
     int run_write_tree(std::span<const std::string_view> args);
     int run_commit(std::span<const std::string_view> args);
+    int run_log(std::span<const std::string_view> args);
+
+    void print_commit_record(const hyper::CommitRecord& record) {
+        const auto& commit = record.commit;
+        std::cout << std::format("commit {}\n", record.id.to_hex());
+        std::cout << std::format(
+            "Author: {} <{}>\n",
+            commit.author.name,
+            commit.author.email
+        );
+        std::cout << std::format(
+            "Date: {} {}\n",
+            commit.author.timestamp,
+            hyper::format_offset_hhmm(commit.author.utc_offset_minutes)
+        );
+        std::cout << std::format("\n{}\n\n", commit.message);
+    }
 
     constexpr std::array Commands = {
         CommandEntry{.name = "init", .handler = run_init},
         CommandEntry{.name = "add", .handler = run_add},
         CommandEntry{.name = "write-tree", .handler = run_write_tree},
         CommandEntry{.name = "commit", .handler = run_commit},
+        CommandEntry{.name = "log", .handler = run_log},
     };
 
 
@@ -151,6 +170,34 @@ namespace {
             return 1;
         }
         std::cout << std::format("{}\n", object_id.value().to_hex());
+        return 0;
+    }
+
+
+    int run_log(const std::span<const std::string_view> args) {
+        if (!args.empty()) {
+            std::cerr << std::format("unexpected arguments\n");
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("invalid path:{}\n", current_path.string());
+            return 1;
+        }
+        auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("failed to find hyperGit repository\n");
+            return 1;
+        }
+        auto commits_opt = hyper::read_history_from_head(repository.value());
+        if (!commits_opt.has_value()) {
+            std::cerr << std::format("failed to read history\n");
+            return 1;
+        }
+        for (const auto& commit : commits_opt.value()) {
+            print_commit_record(commit);
+        }
         return 0;
     }
 }
