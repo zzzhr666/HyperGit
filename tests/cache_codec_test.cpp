@@ -15,8 +15,8 @@
 
 namespace {
 
-hyper::fs::path path_from_utf8(const std::string& value) {
-    return hyper::fs::path{
+std::filesystem::path path_from_utf8(const std::string& value) {
+    return std::filesystem::path{
         std::u8string(
             reinterpret_cast<const char8_t*>(value.data()),
             value.size()
@@ -189,7 +189,7 @@ TEST(CacheCodecTest, FailsWhenEntryHasEmptyName) {
 
 TEST(CacheCodecTest, RejectsAbsoluteEntryPath) {
     hyper::CacheEntry entry = sample_entry();
-    entry.path = hyper::fs::path("/absolute/path.txt");
+    entry.path = std::filesystem::path("/absolute/path.txt");
 
     hyper::BinaryWriter writer;
 
@@ -198,7 +198,7 @@ TEST(CacheCodecTest, RejectsAbsoluteEntryPath) {
 
 TEST(CacheCodecTest, RejectsEntryPathThatEscapesRepository) {
     hyper::CacheEntry entry = sample_entry();
-    entry.path = hyper::fs::path("../outside.txt");
+    entry.path = std::filesystem::path("../outside.txt");
 
     hyper::BinaryWriter writer;
 

@@ -6,8 +6,8 @@
 
 #include "index/cache_file.hpp"
 #include "object/blob.hpp"
+#include "repository/repository_path.hpp"
 #include "repository/repository.hpp"
-
 namespace {
     std::optional<std::int64_t> modified_time_ns(const std::filesystem::path& path) {
         std::error_code ec;
@@ -20,13 +20,16 @@ namespace {
     }
 }
 
-std::optional<hyper::CacheEntry> hyper::stage_file(const Repository& repository,
-                                                   const std::filesystem::path& working_directory, const std::filesystem::path& input_path) {
+hyper::Index::Index(std::filesystem::path work_tree, std::filesystem::path metadata_dir, ObjectStore object_store)
+    : work_tree_(std::move(work_tree)), metadata_dir_(std::move(metadata_dir)), object_store_(std::move(object_store)) {
+}
+
+std::optional<hyper::CacheEntry> hyper::Index::stage_file(const std::filesystem::path& working_directory, const std::filesystem::path& input_path) const {
     std::error_code ec;
     if (const auto link_status = std::filesystem::symlink_status(working_directory / input_path, ec); ec || std::filesystem::is_symlink(link_status)) {
         return std::nullopt;
     }
-    const auto relative_path = to_repo_path(repository, working_directory, input_path);
+    const auto relative_path = detail::to_repository_path(work_tree_, working_directory, input_path);
     if (!relative_path.has_value()) {
         return std::nullopt;
     }
@@ -36,7 +39,7 @@ std::optional<hyper::CacheEntry> hyper::stage_file(const Repository& repository,
         return std::nullopt;
     }
 
-    const auto file_path = repository.work_tree / *relative_path;
+    const auto file_path = work_tree_ / *relative_path;
 
     if (!std::filesystem::is_regular_file(file_path, ec) || ec) {
         return std::nullopt;
@@ -52,7 +55,7 @@ std::optional<hyper::CacheEntry> hyper::stage_file(const Repository& repository,
         return std::nullopt;
     }
 
-    const auto obj_id = write_blob_from_file(repository.objects_dir, file_path);
+    const auto obj_id = write_blob_from_file(object_store_, file_path);
     if (!obj_id.has_value()) {
         return std::nullopt;
     }
@@ -76,11 +79,11 @@ std::optional<hyper::CacheEntry> hyper::stage_file(const Repository& repository,
     };
 }
 
-bool hyper::update_index(const Repository& repository, std::span<const CacheEntry> new_entries) {
+bool hyper::Index::update(const std::span<const CacheEntry> new_entries) const {
     if (new_entries.empty()) {
         return true;
     }
-    const auto index_path = repository.metadata_dir / IndexFileName;
+    const auto index_path = metadata_dir_ / IndexFileName;
     auto index = CacheIndex{};
     if (std::error_code ec; !std::filesystem::exists(index_path, ec)) {
         if (ec) {
@@ -108,4 +111,8 @@ bool hyper::update_index(const Repository& repository, std::span<const CacheEntr
         }
     }
     return cache::write_cache_file(index_path, index);
+}
+
+std::optional<hyper::CacheIndex> hyper::Index::read() const {
+    return cache::read_cache_file(metadata_dir_ / IndexFileName);
 }

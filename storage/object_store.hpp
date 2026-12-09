@@ -8,13 +8,20 @@
 #include "object/object_id.hpp"
 
 namespace hyper {
-
-
     namespace fs = std::filesystem;
 
-    fs::path object_store_path(const fs::path& objects_root, const ObjectId& object_id);
+    class ObjectStore {
+    public:
+        explicit ObjectStore(fs::path objects_root);
 
-    std::optional<ObjectId> write_object(const fs::path& objects_root, std::span<const std::byte> encoded_object);
+        [[nodiscard]] fs::path path_for(const ObjectId& object_id) const;
 
-    std::optional<std::vector<std::byte>> read_object(const fs::path& objects_root, const ObjectId& object_id);
+        std::optional<ObjectId> write(std::span<const std::byte> encoded_object) const;
+
+        std::optional<std::vector<std::byte>> read(const ObjectId& object_id) const;
+
+    private:
+        fs::path objects_root_;
+    };
+
 }

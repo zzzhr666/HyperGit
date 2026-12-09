@@ -406,23 +406,25 @@ TEST(TreeTest, DecodeNormalizesUnorderedEntriesThroughTreeInsertion) {
 
 TEST(TreeTest, WritesAndReadsEmptyTreeThroughObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const hyper::Tree tree;
 
-    const auto object_id = hyper::write_tree(store.path(), tree);
+    const auto object_id = hyper::write_tree(object_store, tree);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto stored_object = hyper::read_object(store.path(), *object_id);
+    const auto stored_object = object_store.read(*object_id);
     ASSERT_TRUE(stored_object.has_value());
     ASSERT_TRUE(hyper::encode_tree(tree).has_value());
     EXPECT_EQ(*stored_object, *hyper::encode_tree(tree));
 
-    const auto read_tree = hyper::read_tree(store.path(), *object_id);
+    const auto read_tree = hyper::read_tree(object_store, *object_id);
     ASSERT_TRUE(read_tree.has_value());
     EXPECT_TRUE(read_tree->entries().empty());
 }
 
 TEST(TreeTest, WritesAndReadsTreeEntriesThroughObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto tree = make_tree({
         make_entry(
             hyper::TreeEntryMode::RegularBlob,
@@ -438,10 +440,10 @@ TEST(TreeTest, WritesAndReadsTreeEntriesThroughObjectStore) {
         ),
     });
 
-    const auto object_id = hyper::write_tree(store.path(), tree);
+    const auto object_id = hyper::write_tree(object_store, tree);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto read_tree = hyper::read_tree(store.path(), *object_id);
+    const auto read_tree = hyper::read_tree(object_store, *object_id);
     ASSERT_TRUE(read_tree.has_value());
     ASSERT_EQ(read_tree->entries().size(), tree.entries().size());
     for (std::size_t i = 0; i < tree.entries().size(); ++i) {
@@ -456,16 +458,18 @@ TEST(TreeTest, WritesAndReadsTreeEntriesThroughObjectStore) {
 
 TEST(TreeTest, ReadingMissingTreeFails) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto object_id = object_id_from_hex(
         "0123456789abcdef0123456789abcdef"
         "0123456789abcdef0123456789abcdef"
     );
 
-    EXPECT_FALSE(hyper::read_tree(store.path(), object_id).has_value());
+    EXPECT_FALSE(hyper::read_tree(object_store, object_id).has_value());
 }
 
 TEST(TreeTest, RejectsStoredObjectThatIsNotAnEncodedTree) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const std::array invalid_object{
         std::byte{'b'},
         std::byte{'l'},
@@ -475,14 +479,15 @@ TEST(TreeTest, RejectsStoredObjectThatIsNotAnEncodedTree) {
         std::byte{'0'},
         std::byte{0},
     };
-    const auto object_id = hyper::write_object(store.path(), invalid_object);
+    const auto object_id = object_store.write(invalid_object);
     ASSERT_TRUE(object_id.has_value());
 
-    EXPECT_FALSE(hyper::read_tree(store.path(), *object_id).has_value());
+    EXPECT_FALSE(hyper::read_tree(object_store, *object_id).has_value());
 }
 
 TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const std::array entries{
         make_cache_entry(
             "README.md",
@@ -504,10 +509,10 @@ TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
         ),
     };
 
-    const auto root_id = hyper::write_tree_from_index(store.path(), entries);
+    const auto root_id = hyper::write_tree_from_index(object_store, entries);
 
     ASSERT_TRUE(root_id.has_value());
-    const auto root = hyper::read_tree(store.path(), *root_id);
+    const auto root = hyper::read_tree(object_store, *root_id);
     ASSERT_TRUE(root.has_value());
     ASSERT_EQ(root->entries().size(), 2U);
     const auto* readme = find_entry(*root, "README.md");
@@ -517,7 +522,7 @@ TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
     EXPECT_EQ(readme->mode, hyper::TreeEntryMode::RegularBlob);
     EXPECT_EQ(src->mode, hyper::TreeEntryMode::Directory);
 
-    const auto src_tree = hyper::read_tree(store.path(), src->object_id);
+    const auto src_tree = hyper::read_tree(object_store, src->object_id);
     ASSERT_TRUE(src_tree.has_value());
     ASSERT_EQ(src_tree->entries().size(), 2U);
     const auto* main = find_entry(*src_tree, "main.cpp");
@@ -527,7 +532,7 @@ TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
     EXPECT_EQ(main->mode, hyper::TreeEntryMode::ExecutableBlob);
     EXPECT_EQ(lib->mode, hyper::TreeEntryMode::Directory);
 
-    const auto lib_tree = hyper::read_tree(store.path(), lib->object_id);
+    const auto lib_tree = hyper::read_tree(object_store, lib->object_id);
     ASSERT_TRUE(lib_tree.has_value());
     ASSERT_EQ(lib_tree->entries().size(), 1U);
     EXPECT_EQ(lib_tree->entries().front().name, "text.cpp");
@@ -539,6 +544,7 @@ TEST(TreeTest, WritesNestedDirectoryTreesFromFlatIndex) {
 
 TEST(TreeTest, WriteTreeFromIndexRejectsDuplicateAndConflictingPaths) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto first = make_cache_entry(
         "same.txt",
         hyper::FileMode::Regular,
@@ -559,11 +565,11 @@ TEST(TreeTest, WriteTreeFromIndexRejectsDuplicateAndConflictingPaths) {
     );
 
     EXPECT_FALSE(hyper::write_tree_from_index(
-        store.path(),
+        object_store,
         std::array{first, duplicate}
     ).has_value());
     EXPECT_FALSE(hyper::write_tree_from_index(
-        store.path(),
+        object_store,
         std::array{first, directory_conflict}
     ).has_value());
 }

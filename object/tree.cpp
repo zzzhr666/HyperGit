@@ -167,7 +167,7 @@ namespace {
 
     using EntryPointers = std::vector<const hyper::CacheEntry*>;
 
-    std::optional<hyper::ObjectId> write_tree_directory(const std::filesystem::path& objects_root, const EntryPointers& entries, std::size_t depth) {
+    std::optional<hyper::ObjectId> write_tree_directory(const hyper::ObjectStore& object_store, const EntryPointers& entries, std::size_t depth) {
         hyper::Tree tree;
         std::unordered_map<std::string, const hyper::CacheEntry*> files;
         std::unordered_map<std::string, EntryPointers> directories;
@@ -220,7 +220,7 @@ namespace {
             }
         }
         for (const auto& [name,child_entries] : directories) {
-            auto child_id = write_tree_directory(objects_root, child_entries, depth + 1);
+            auto child_id = write_tree_directory(object_store, child_entries, depth + 1);
             if (!child_id.has_value()) {
                 return std::nullopt;
             }
@@ -233,7 +233,7 @@ namespace {
                 return std::nullopt;
             }
         }
-        return hyper::write_tree(objects_root, tree);
+        return hyper::write_tree(object_store, tree);
     }
 }
 
@@ -314,27 +314,27 @@ std::optional<hyper::Tree> hyper::decode_tree(std::span<const std::byte> encoded
     return build_tree(payload_reader);
 }
 
-std::optional<hyper::ObjectId> hyper::write_tree(const std::filesystem::path& objects_root, const Tree& tree) {
+std::optional<hyper::ObjectId> hyper::write_tree(const ObjectStore& object_store, const Tree& tree) {
     auto tree_opt = encode_tree(tree);
     if (!tree_opt.has_value()) {
         return std::nullopt;
     }
-    return write_object(objects_root, tree_opt.value());
+    return object_store.write(tree_opt.value());
 }
 
-std::optional<hyper::Tree> hyper::read_tree(const std::filesystem::path& objects_root, const ObjectId& object_id) {
-    auto obj_opt = read_object(objects_root, object_id);
+std::optional<hyper::Tree> hyper::read_tree(const ObjectStore& object_store, const ObjectId& object_id) {
+    auto obj_opt = object_store.read(object_id);
     if (!obj_opt.has_value()) {
         return std::nullopt;
     }
     return decode_tree(obj_opt.value());
 }
 
-std::optional<hyper::ObjectId> hyper::write_tree_from_index(const std::filesystem::path& objects_root, std::span<const CacheEntry> entries) {
+std::optional<hyper::ObjectId> hyper::write_tree_from_index(const ObjectStore& object_store, std::span<const CacheEntry> entries) {
     EntryPointers entry_pointers;
     entry_pointers.reserve(entries.size());
     for (const auto& entry : entries) {
         entry_pointers.emplace_back(&entry);
     }
-    return write_tree_directory(objects_root, entry_pointers, 0);
+    return write_tree_directory(object_store, entry_pointers, 0);
 }

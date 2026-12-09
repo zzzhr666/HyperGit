@@ -4,11 +4,22 @@
 #include <span>
 
 #include "cache.hpp"
+#include "storage/object_store.hpp"
 
 namespace hyper {
-    struct Repository;
+    class Index {
+    public:
+        Index(std::filesystem::path work_tree, std::filesystem::path metadata_dir, ObjectStore object_store);
 
-    std::optional<CacheEntry> stage_file(const Repository& repository, const std::filesystem::path& working_directory, const std::filesystem::path& input_path);
+        std::optional<CacheEntry> stage_file(const std::filesystem::path& working_directory, const std::filesystem::path& input_path) const;
 
-    bool update_index(const Repository& repository,std::span<const CacheEntry> new_entries);
+        bool update(std::span<const CacheEntry> new_entries) const;
+
+        std::optional<CacheIndex> read() const;
+
+    private:
+        std::filesystem::path work_tree_;
+        std::filesystem::path metadata_dir_;
+        ObjectStore object_store_;
+    };
 }

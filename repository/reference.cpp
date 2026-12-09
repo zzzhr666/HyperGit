@@ -1,0 +1,167 @@
+#include "reference.hpp"
+
+#include <fstream>
+
+#include "repository.hpp"
+#include "utility/temp_file_guard.hpp"
+
+namespace {
+    bool is_valid_reference_path(const std::filesystem::path& reference_path) {
+        if (reference_path.is_absolute()) {
+            return false;
+        }
+        for (const auto& component : reference_path) {
+            if (component.empty() || component == "." || component == "..") {
+                return false;
+            }
+        }
+        constexpr std::string_view prefix = "refs/";
+        const auto reference_text = reference_path.generic_string();
+        return reference_text.starts_with(prefix);
+    }
+}
+
+hyper::ReferenceStore::ReferenceStore(std::filesystem::path metadata_dir) : metadata_dir_(std::move(metadata_dir)) {}
+
+std::optional<std::filesystem::path> hyper::ReferenceStore::read_head() const {
+    auto HEAD_path = metadata_dir_ / HEADFileName;
+    std::error_code ec;
+    if (!std::filesystem::exists(HEAD_path, ec) || ec) {
+        return std::nullopt;
+    }
+    if (!std::filesystem::is_regular_file(HEAD_path, ec) || ec) {
+        return std::nullopt;
+    }
+    std::ifstream HEAD_file(HEAD_path, std::ios::binary);
+    if (!HEAD_file.is_open()) {
+        return std::nullopt;
+    }
+    auto file_size = std::filesystem::file_size(HEAD_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    if (file_size > std::numeric_limits<std::size_t>::max() || file_size > std::numeric_limits<std::streamsize>::max()) {
+        return std::nullopt;
+    }
+    std::string content;
+    content.resize(file_size);
+    HEAD_file.read(content.data(), file_size);
+    HEAD_file.close();
+    if (!HEAD_file.good()) {
+        return std::nullopt;
+    }
+    constexpr std::string_view prefix = "ref: ";
+    if (!content.starts_with(prefix)) {
+        return std::nullopt;
+    }
+    if (!content.ends_with('\n')) {
+        return std::nullopt;
+    }
+    if (content.find('\n') != content.size() - 1) {
+        return std::nullopt;
+    }
+    const auto ref_text = std::string_view{content}.substr(prefix.size(), content.size() - prefix.size() - 1);
+    if (ref_text.empty() || ref_text.find('\n') != std::string_view::npos || ref_text.find('\r') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    if (ref_text.find('\\') != std::string_view::npos) {
+        return std::nullopt;
+    }
+    if (constexpr std::string_view heads_prefix = "refs/heads/"; !ref_text.starts_with(heads_prefix)) {
+        return std::nullopt;
+    }
+    std::filesystem::path ref_path(ref_text);
+    if (ref_path.is_absolute()) {
+        return std::nullopt;
+    }
+    for (const auto& component : ref_path) {
+        if (component.empty() || component == "." || component == "..") {
+            return std::nullopt;
+        }
+    }
+    return ref_path;
+}
+
+std::optional<hyper::ReferenceValue> hyper::ReferenceStore::read(const std::filesystem::path& reference_path) const {
+    if (!is_valid_reference_path(reference_path)) {
+        return std::nullopt;
+    }
+    auto ref_path = metadata_dir_ / reference_path;
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(ref_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    if (!exists) {
+        return ReferenceValue{};
+    }
+    if (!std::filesystem::is_regular_file(ref_path, ec) || ec) {
+        return std::nullopt;
+    }
+    std::ifstream ref_file(ref_path, std::ios::binary);
+    if (!ref_file.is_open()) {
+        return std::nullopt;
+    }
+    auto file_size = std::filesystem::file_size(ref_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    if (file_size > std::numeric_limits<std::size_t>::max() || file_size > std::numeric_limits<std::streamsize>::max()) {
+        return std::nullopt;
+    }
+    std::string content;
+    content.resize(file_size);
+    ref_file.read(content.data(), file_size);
+    ref_file.close();
+    if (!ref_file.good()) {
+        return std::nullopt;
+    }
+    if (!content.ends_with('\n')) {
+        return std::nullopt;
+    }
+    std::string_view hex{content.data(), content.size() - 1};
+    auto obj_id = ObjectId::from_hex(hex);
+    if (!obj_id.has_value()) {
+        return std::nullopt;
+    }
+    if (obj_id->to_hex() != hex) {
+        return std::nullopt;
+    }
+    return ReferenceValue{
+        .object_id = obj_id.value(),
+    };
+}
+
+bool hyper::ReferenceStore::update(const std::filesystem::path& reference_path, const ObjectId& object_id) const {
+    if (!is_valid_reference_path(reference_path)) {
+        return false;
+    }
+    const auto ref_path = metadata_dir_ / reference_path;
+    auto content = object_id.to_hex();
+    content.push_back('\n');
+    std::error_code ec;
+    if (std::filesystem::create_directories(ref_path.parent_path(), ec); ec) {
+        return false;
+    }
+    auto tmp_file_path = generate_temp_path(ref_path);
+    if (!tmp_file_path.has_value()) {
+        return false;
+    }
+    std::ofstream tmp_file(tmp_file_path.value(), std::ios::binary);
+    TempFileGuard tmp_file_guard{tmp_file_path.value()};
+    if (!tmp_file.is_open()) {
+        return false;
+    }
+    tmp_file.write(content.data(), content.size());
+    tmp_file.flush();
+    tmp_file.close();
+    if (!tmp_file.good()) {
+        return false;
+    }
+    std::filesystem::rename(tmp_file_path.value(), ref_path, ec);
+    if (ec) {
+        return false;
+    }
+    tmp_file_guard.release();
+    return true;
+}

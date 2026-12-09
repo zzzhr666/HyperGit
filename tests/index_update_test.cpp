@@ -74,7 +74,7 @@ TEST(IndexUpdateTest, EmptyInputDoesNotCreateIndex) {
     );
     const std::span<const hyper::CacheEntry> entries;
 
-    EXPECT_TRUE(hyper::update_index(repository, entries));
+    EXPECT_TRUE(repository.index().update(entries));
     EXPECT_FALSE(std::filesystem::exists(index_path(repository)));
 }
 
@@ -89,7 +89,7 @@ TEST(IndexUpdateTest, CreatesSortedIndexFromUnorderedEntries) {
         make_entry("src/a.cpp", std::byte{0x03}),
     };
 
-    ASSERT_TRUE(hyper::update_index(repository, entries));
+    ASSERT_TRUE(repository.index().update(entries));
     const auto index = hyper::cache::read_cache_file(index_path(repository));
 
     ASSERT_TRUE(index.has_value());
@@ -108,12 +108,12 @@ TEST(IndexUpdateTest, InsertsIntoExistingSortedIndex) {
         make_entry("a.txt", std::byte{0x01}),
         make_entry("c.txt", std::byte{0x03}),
     };
-    ASSERT_TRUE(hyper::update_index(repository, initial_entries));
+    ASSERT_TRUE(repository.index().update(initial_entries));
 
     const std::array new_entries{
         make_entry("b.txt", std::byte{0x02}),
     };
-    ASSERT_TRUE(hyper::update_index(repository, new_entries));
+    ASSERT_TRUE(repository.index().update(new_entries));
     const auto index = hyper::cache::read_cache_file(index_path(repository));
 
     ASSERT_TRUE(index.has_value());
@@ -131,10 +131,10 @@ TEST(IndexUpdateTest, ReplacesExistingEntryWithSamePath) {
     const std::array first_entries{
         make_entry("file.txt", std::byte{0x01}),
     };
-    ASSERT_TRUE(hyper::update_index(repository, first_entries));
+    ASSERT_TRUE(repository.index().update(first_entries));
 
     const auto replacement = make_entry("file.txt", std::byte{0x02});
-    ASSERT_TRUE(hyper::update_index(repository, std::array{replacement}));
+    ASSERT_TRUE(repository.index().update(std::array{replacement}));
     const auto index = hyper::cache::read_cache_file(index_path(repository));
 
     ASSERT_TRUE(index.has_value());
@@ -163,8 +163,7 @@ TEST(IndexUpdateTest, DoesNotOverwriteUnreadableExistingIndex) {
         ASSERT_TRUE(file.good());
     }
 
-    EXPECT_FALSE(hyper::update_index(
-        repository,
+    EXPECT_FALSE(repository.index().update(
         std::array{make_entry("file.txt", std::byte{0x01})}
     ));
 

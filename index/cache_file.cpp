@@ -8,47 +8,10 @@
 
 
 #include "index/cache_codec.hpp"
+#include "utility/temp_file_guard.hpp"
 
 namespace {
-    class TempFileGuard {
-    public:
-        explicit TempFileGuard(std::filesystem::path path) : file_path_(std::move(path)), active_(true) {}
 
-        ~TempFileGuard() {
-            if (!active_) {
-                return;
-            }
-            std::error_code ec;
-            std::filesystem::remove(file_path_, ec);
-        }
-
-        void release() noexcept {
-            active_ = false;
-        }
-
-    private:
-        std::filesystem::path file_path_;
-        bool active_;
-    };
-
-    std::optional<std::filesystem::path> generate_temp_path(const hyper::cache::fs::path& target_path) {
-        static std::mt19937_64 generator(std::random_device{}());
-
-        const auto parent = target_path.parent_path();
-        const auto prefix = target_path.filename().string() + ".tmp.";
-
-        for (int attempt = 0; attempt < 16; ++attempt) {
-            auto candidate = parent / (prefix + std::to_string(generator()));
-            std::error_code error;
-            if (!hyper::cache::fs::exists(candidate, error) && !error) {
-                return std::move(candidate);
-            }
-            if (error) {
-                return std::nullopt;
-            }
-        }
-        return std::nullopt;
-    }
 }
 
 bool hyper::cache::write_cache_file(const fs::path& file_path, const CacheIndex& index) {

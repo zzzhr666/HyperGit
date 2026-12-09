@@ -1,11 +1,55 @@
 #include "repository/repository.hpp"
 
+#include <fstream>
+
+#include "repository/repository_path.hpp"
+
+namespace {
+    bool try_create_HEAD(const std::filesystem::path& meta_dir) {
+        std::error_code ec;
+        auto HEAD_path = meta_dir / hyper::HEADFileName;
+        const bool exists = std::filesystem::exists(HEAD_path, ec);
+        if (ec) {
+            return false;
+        }
+        if (exists) {
+            return std::filesystem::is_regular_file(HEAD_path, ec) && !ec;
+        }
+        std::ofstream HEAD_file(HEAD_path, std::ios::binary);
+        if (!HEAD_file.is_open()) {
+            return false;
+        }
+        HEAD_file.write(hyper::HEADInitialContent.data(), hyper::HEADInitialContent.size());
+        HEAD_file.close();
+        return HEAD_file.good();
+    }
+}
+
 bool hyper::init_repository(const std::filesystem::path& work_tree) {
     std::error_code err;
-    const auto objects_dir =
-        work_tree / RepositoryDirectoryName / ObjectsDirectoryName;
+    const auto meta_dir = work_tree / RepositoryDirectoryName;
+    const auto objects_dir = meta_dir / ObjectsDirectoryName;
     std::filesystem::create_directories(objects_dir, err);
-    return !err;
+    if (err) {
+        return false;
+    }
+    return try_create_HEAD(meta_dir);
+}
+
+hyper::ObjectStore hyper::Repository::objects() const {
+    return ObjectStore{objects_dir};
+}
+
+hyper::ReferenceStore hyper::Repository::references() const {
+    return ReferenceStore{metadata_dir};
+}
+
+hyper::RepositoryConfig hyper::Repository::config() const {
+    return RepositoryConfig{metadata_dir};
+}
+
+hyper::Index hyper::Repository::index() const {
+    return Index{work_tree, metadata_dir, objects()};
 }
 
 std::optional<hyper::Repository> hyper::find_repository(const std::filesystem::path& start_path) {
@@ -46,24 +90,6 @@ std::optional<hyper::Repository> hyper::find_repository(const std::filesystem::p
     }
 }
 
-std::optional<std::filesystem::path> hyper::to_repo_path(const Repository& repository, const std::filesystem::path& working_directory, const std::filesystem::path& input_path) {
-    std::error_code ec;
-    const auto norm_root = std::filesystem::weakly_canonical(repository.work_tree, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    const auto norm_cwd = std::filesystem::weakly_canonical(working_directory, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    const auto combined = norm_cwd / input_path;
-    const auto norm_target = std::filesystem::weakly_canonical(combined, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    auto relative_path = norm_target.lexically_relative(norm_root);
-    if (relative_path.empty() || *relative_path.begin() == "..") {
-        return std::nullopt;
-    }
-    return relative_path;
+std::optional<std::filesystem::path> hyper::Repository::to_repo_path(const std::filesystem::path& working_directory, const std::filesystem::path& input_path) const {
+    return detail::to_repository_path(work_tree, working_directory, input_path);
 }

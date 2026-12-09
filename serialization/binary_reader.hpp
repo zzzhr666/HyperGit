@@ -30,6 +30,9 @@ namespace hyper {
             return position_ == buffer_.size();
         }
 
+        [[nodiscard]] std::optional<std::span<const std::byte>> peek_until(std::byte byte) const;
+
+        [[nodiscard]] std::vector<std::byte> read_all();
 
     private:
         std::size_t position_{};

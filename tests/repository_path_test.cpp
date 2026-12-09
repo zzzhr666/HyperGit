@@ -49,8 +49,7 @@ TEST(RepositoryPathTest, ConvertsRelativePathFromNestedWorkingDirectory) {
     ASSERT_TRUE(hyper::init_repository(work_tree));
     ASSERT_TRUE(std::filesystem::create_directories(working_directory));
 
-    const auto result = hyper::to_repo_path(
-        make_repository(work_tree),
+    const auto result = make_repository(work_tree).to_repo_path(
         working_directory,
         "file.cpp"
     );
@@ -65,8 +64,7 @@ TEST(RepositoryPathTest, ConvertsAbsolutePathInsideWorkTree) {
     const auto target_path = work_tree / "README.md";
     ASSERT_TRUE(hyper::init_repository(work_tree));
 
-    const auto result = hyper::to_repo_path(
-        make_repository(work_tree),
+    const auto result = make_repository(work_tree).to_repo_path(
         work_tree,
         target_path
     );
@@ -82,8 +80,7 @@ TEST(RepositoryPathTest, NormalizesRelativeParentComponentsInsideWorkTree) {
     ASSERT_TRUE(hyper::init_repository(work_tree));
     ASSERT_TRUE(std::filesystem::create_directories(working_directory));
 
-    const auto result = hyper::to_repo_path(
-        make_repository(work_tree),
+    const auto result = make_repository(work_tree).to_repo_path(
         working_directory,
         "../header.hpp"
     );
@@ -99,8 +96,7 @@ TEST(RepositoryPathTest, RejectsPathThatEscapesWorkTree) {
     ASSERT_TRUE(hyper::init_repository(work_tree));
     ASSERT_TRUE(std::filesystem::create_directories(working_directory));
 
-    EXPECT_FALSE(hyper::to_repo_path(
-        make_repository(work_tree),
+    EXPECT_FALSE(make_repository(work_tree).to_repo_path(
         working_directory,
         "../../outside.txt"
     ).has_value());
@@ -112,8 +108,7 @@ TEST(RepositoryPathTest, RejectsAbsolutePathOutsideWorkTree) {
     const auto outside_path = temporary_directory.path() / "outside.txt";
     ASSERT_TRUE(hyper::init_repository(work_tree));
 
-    EXPECT_FALSE(hyper::to_repo_path(
-        make_repository(work_tree),
+    EXPECT_FALSE(make_repository(work_tree).to_repo_path(
         work_tree,
         outside_path
     ).has_value());
@@ -124,8 +119,7 @@ TEST(RepositoryPathTest, RepresentsWorkTreeAsCurrentDirectory) {
     const auto work_tree = temporary_directory.path() / "repository";
     ASSERT_TRUE(hyper::init_repository(work_tree));
 
-    const auto result = hyper::to_repo_path(
-        make_repository(work_tree),
+    const auto result = make_repository(work_tree).to_repo_path(
         work_tree,
         "."
     );

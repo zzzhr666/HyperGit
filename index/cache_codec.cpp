@@ -9,7 +9,7 @@
 #include "crypto/sha256.hpp"
 
 namespace {
-    std::optional<std::string> encode_relative_path(const hyper::fs::path& path) {
+    std::optional<std::string> encode_relative_path(const std::filesystem::path& path) {
         if (path.empty() || path.has_root_name() || path.has_root_directory()) {
             return std::nullopt;
         }
@@ -23,18 +23,18 @@ namespace {
         try {
             const auto utf8 = path.generic_u8string();
             return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
-        } catch (const hyper::fs::filesystem_error&) {
+        } catch (const std::filesystem::filesystem_error&) {
             return std::nullopt;
         }
     }
 
-    std::optional<hyper::fs::path> decode_relative_path(const std::string& value) {
+    std::optional<std::filesystem::path> decode_relative_path(const std::string& value) {
         if (value.empty()) {
             return std::nullopt;
         }
 
         try {
-            auto path = hyper::fs::path(std::u8string(reinterpret_cast<const char8_t*>(value.data()), value.size()));
+            auto path = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(value.data()), value.size()));
             if (path.empty() || path.has_root_name() || path.has_root_directory()) {
                 return std::nullopt;
             }
@@ -46,7 +46,7 @@ namespace {
             }
 
             return path;
-        } catch (const hyper::fs::filesystem_error&) {
+        } catch (const std::filesystem::filesystem_error&) {
             return std::nullopt;
         }
     }

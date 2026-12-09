@@ -7,12 +7,15 @@
 #include "object/object_id.hpp"
 #include "crypto/sha256.hpp"
 
-std::filesystem::path hyper::object_store_path(const fs::path& objects_root, const ObjectId& object_id) {
-    const auto hex_bytes = object_id.to_hex();
-    return objects_root / hex_bytes.substr(0, 2) / hex_bytes.substr(2);
+hyper::ObjectStore::ObjectStore(fs::path objects_root) : objects_root_(std::move(objects_root)) {
 }
 
-std::optional<hyper::ObjectId> hyper::write_object(const fs::path& objects_root, const std::span<const std::byte> encoded_object) {
+std::filesystem::path hyper::ObjectStore::path_for(const ObjectId& object_id) const {
+    const auto hex_bytes = object_id.to_hex();
+    return objects_root_ / hex_bytes.substr(0, 2) / hex_bytes.substr(2);
+}
+
+std::optional<hyper::ObjectId> hyper::ObjectStore::write(const std::span<const std::byte> encoded_object) const {
     auto sha256 = sha256::calculate_sha256(encoded_object);
     if (!sha256.has_value()) {
         return std::nullopt;
@@ -21,7 +24,7 @@ std::optional<hyper::ObjectId> hyper::write_object(const fs::path& objects_root,
     if (!obj_id.has_value()) {
         return std::nullopt;
     }
-    auto file_path = object_store_path(objects_root, *obj_id);
+    auto file_path = path_for(*obj_id);
     std::error_code ec;
     if (fs::create_directories(file_path.parent_path(), ec); ec) {
         return std::nullopt;
@@ -41,8 +44,8 @@ std::optional<hyper::ObjectId> hyper::write_object(const fs::path& objects_root,
     return obj_id;
 }
 
-std::optional<std::vector<std::byte>> hyper::read_object(const fs::path& objects_root, const ObjectId& object_id) {
-    const auto file_path = object_store_path(objects_root, object_id);
+std::optional<std::vector<std::byte>> hyper::ObjectStore::read(const ObjectId& object_id) const {
+    const auto file_path = path_for(object_id);
     std::error_code ec;
     if (!fs::exists(file_path, ec) || ec) {
         return std::nullopt;

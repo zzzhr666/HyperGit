@@ -194,16 +194,17 @@ TEST(BlobTest, DifferentContentProducesDifferentObjectId) {
 
 TEST(BlobTest, WritesEncodedBlobToObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto content = bytes_of("hello");
 
-    const auto written_id = hyper::write_blob(store.path(), content);
+    const auto written_id = hyper::write_blob(object_store, content);
     const auto expected_id = hyper::calculate_blob_id(content);
 
     ASSERT_TRUE(written_id.has_value());
     ASSERT_TRUE(expected_id.has_value());
     EXPECT_EQ(*written_id, *expected_id);
 
-    const auto stored_object = hyper::read_object(store.path(), *written_id);
+    const auto stored_object = object_store.read(*written_id);
 
     ASSERT_TRUE(stored_object.has_value());
     EXPECT_EQ(*stored_object, hyper::encode_blob(content));
@@ -211,6 +212,7 @@ TEST(BlobTest, WritesEncodedBlobToObjectStore) {
 
 TEST(BlobTest, WritesBinaryBlobToObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const std::array content{
         std::byte{0x00},
         std::byte{0x01},
@@ -218,10 +220,10 @@ TEST(BlobTest, WritesBinaryBlobToObjectStore) {
         std::byte{0xFF}
     };
 
-    const auto written_id = hyper::write_blob(store.path(), content);
+    const auto written_id = hyper::write_blob(object_store, content);
 
     ASSERT_TRUE(written_id.has_value());
-    const auto stored_object = hyper::read_object(store.path(), *written_id);
+    const auto stored_object = object_store.read(*written_id);
 
     ASSERT_TRUE(stored_object.has_value());
     EXPECT_EQ(*stored_object, hyper::encode_blob(content));
@@ -229,12 +231,13 @@ TEST(BlobTest, WritesBinaryBlobToObjectStore) {
 
 TEST(BlobTest, ReadsTextBlobFromObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto content = bytes_of("hello");
 
-    const auto object_id = hyper::write_blob(store.path(), content);
+    const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
 
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, content);
@@ -242,12 +245,13 @@ TEST(BlobTest, ReadsTextBlobFromObjectStore) {
 
 TEST(BlobTest, ReadsEmptyBlobFromObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const std::vector<std::byte> content;
 
-    const auto object_id = hyper::write_blob(store.path(), content);
+    const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
 
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, content);
@@ -255,6 +259,7 @@ TEST(BlobTest, ReadsEmptyBlobFromObjectStore) {
 
 TEST(BlobTest, ReadsBinaryBlobFromObjectStore) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const std::array content{
         std::byte{0x00},
         std::byte{0x01},
@@ -262,10 +267,10 @@ TEST(BlobTest, ReadsBinaryBlobFromObjectStore) {
         std::byte{0xFF}
     };
 
-    const auto object_id = hyper::write_blob(store.path(), content);
+    const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
 
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
@@ -273,48 +278,52 @@ TEST(BlobTest, ReadsBinaryBlobFromObjectStore) {
 
 TEST(BlobTest, ReadingMissingBlobFails) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto object_id = hyper::calculate_blob_id(bytes_of("missing"));
 
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
 
     EXPECT_FALSE(actual.has_value());
 }
 
 TEST(BlobTest, RejectsObjectWithInvalidBlobEncoding) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto invalid_blob = bytes_of("this is not a blob");
 
-    const auto object_id = hyper::write_object(store.path(), invalid_blob);
+    const auto object_id = object_store.write(invalid_blob);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
 
     EXPECT_FALSE(actual.has_value());
 }
 
 TEST(BlobTest, WritesEmptyFileAsBlob) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto file_path = store.path() / "empty";
     const std::vector<std::byte> content;
     write_file(file_path, content);
 
-    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+    const auto object_id = hyper::write_blob_from_file(object_store, file_path);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, content);
 }
 
 TEST(BlobTest, WritesTextFileAsBlob) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto file_path = store.path() / "text";
     const auto content = bytes_of("hypergit\n");
     write_file(file_path, content);
 
-    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+    const auto object_id = hyper::write_blob_from_file(object_store, file_path);
     const auto expected_id = hyper::calculate_blob_id(content);
 
     ASSERT_TRUE(object_id.has_value());
@@ -324,6 +333,7 @@ TEST(BlobTest, WritesTextFileAsBlob) {
 
 TEST(BlobTest, WritesBinaryFileAsBlob) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto file_path = store.path() / "binary";
     const std::array content{
         std::byte{0x00},
@@ -333,30 +343,32 @@ TEST(BlobTest, WritesBinaryFileAsBlob) {
     };
     write_file(file_path, content);
 
-    const auto object_id = hyper::write_blob_from_file(store.path(), file_path);
+    const auto object_id = hyper::write_blob_from_file(object_store, file_path);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto actual = hyper::read_blob(store.path(), *object_id);
+    const auto actual = hyper::read_blob(object_store, *object_id);
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
 }
 
 TEST(BlobTest, WritingMissingFileFails) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
 
     EXPECT_FALSE(hyper::write_blob_from_file(
-        store.path(),
+        object_store,
         store.path() / "missing"
     ).has_value());
 }
 
 TEST(BlobTest, WritingDirectoryFails) {
     TemporaryObjectStore store;
+    const hyper::ObjectStore object_store{store.path()};
     const auto directory_path = store.path() / "directory";
     ASSERT_TRUE(std::filesystem::create_directory(directory_path));
 
     EXPECT_FALSE(hyper::write_blob_from_file(
-        store.path(),
+        object_store,
         directory_path
     ).has_value());
 }

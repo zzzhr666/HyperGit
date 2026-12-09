@@ -1,13 +1,11 @@
 #pragma once
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <vector>
 
 
 namespace hyper {
-    namespace fs = std::filesystem;
 
     constexpr std::array<std::byte, 4> FormatSignature = {{std::byte{'H'}, std::byte{'P'}, std::byte{'G'}, std::byte{'T'}}};
     constexpr std::uint32_t CurVersion = 1;
@@ -29,7 +27,7 @@ namespace hyper {
         std::uint64_t file_size{};
         FileMode mode{FileMode::Regular};
         std::array<std::byte, 32> obj_id{};
-        fs::path path;
+        std::filesystem::path path;
     };
 
     struct CacheIndex {

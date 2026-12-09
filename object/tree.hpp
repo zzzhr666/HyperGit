@@ -9,11 +9,12 @@
 
 #include "object_id.hpp"
 #include "index/cache.hpp"
+#include "storage/object_store.hpp"
 
 
 namespace hyper {
-    constexpr std::array<std::byte, 5> TreeHead{
-        {std::byte{'t'}, std::byte{'r'}, std::byte{'e'}, std::byte{'e'}, std::byte{' '}},
+    constexpr std::array TreeHead{
+        std::byte{'t'}, std::byte{'r'}, std::byte{'e'}, std::byte{'e'}, std::byte{' '},
     };
 
     enum class TreeEntryMode : std::uint32_t {
@@ -45,9 +46,9 @@ namespace hyper {
 
     std::optional<Tree> decode_tree(std::span<const std::byte> encoded);
 
-    std::optional<ObjectId> write_tree(const std::filesystem::path& objects_root, const Tree& tree);
+    std::optional<ObjectId> write_tree(const ObjectStore& object_store, const Tree& tree);
 
-    std::optional<Tree> read_tree(const std::filesystem::path& objects_root, const ObjectId& object_id);
+    std::optional<Tree> read_tree(const ObjectStore& object_store, const ObjectId& object_id);
 
-    std::optional<ObjectId> write_tree_from_index(const std::filesystem::path& objects_root, std::span<const CacheEntry> entries);
+    std::optional<ObjectId> write_tree_from_index(const ObjectStore& object_store, std::span<const CacheEntry> entries);
 }

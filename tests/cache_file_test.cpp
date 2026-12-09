@@ -14,8 +14,8 @@
 
 namespace {
 
-hyper::fs::path path_from_utf8(const std::string& value) {
-    return hyper::fs::path{
+std::filesystem::path path_from_utf8(const std::string& value) {
+    return std::filesystem::path{
         std::u8string(
             reinterpret_cast<const char8_t*>(value.data()),
             value.size()

@@ -84,3 +84,21 @@ std::optional<std::vector<std::byte>> hyper::BinaryReader::read_until(std::byte 
     ++position_;
     return bytes;
 }
+
+std::optional<std::span<const std::byte>> hyper::BinaryReader::peek_until(std::byte byte) const {
+    const auto it = std::find(buffer_.begin() + position_,buffer_.end(), byte);
+    if (it == buffer_.end()) {
+        return std::nullopt;
+    }
+    const auto current = buffer_.begin() + static_cast<std::ptrdiff_t>(position_);
+    return std::span{current,it + 1};
+}
+
+std::vector<std::byte> hyper::BinaryReader::read_all() {
+    if (empty()) {
+        return {};
+    }
+    const auto it = buffer_.begin() + static_cast<std::ptrdiff_t>(position_);
+    position_ = buffer_.size();
+    return std::vector<std::byte>{it, buffer_.end()};
+}

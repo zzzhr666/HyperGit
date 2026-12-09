@@ -63,12 +63,12 @@ std::optional<hyper::ObjectId> hyper::calculate_blob_id(std::span<const std::byt
     return ObjectId::from_digest(blob_sha256.value());
 }
 
-std::optional<hyper::ObjectId> hyper::write_blob(const std::filesystem::path& objects_root, const std::span<const std::byte> content) {
-    return write_object(objects_root, encode_blob(content));
+std::optional<hyper::ObjectId> hyper::write_blob(const ObjectStore& object_store, const std::span<const std::byte> content) {
+    return object_store.write(encode_blob(content));
 }
 
-std::optional<std::vector<std::byte>> hyper::read_blob(const std::filesystem::path& objects_root, const ObjectId& object_id) {
-    auto blob_content = read_object(objects_root, object_id);
+std::optional<std::vector<std::byte>> hyper::read_blob(const ObjectStore& object_store, const ObjectId& object_id) {
+    auto blob_content = object_store.read(object_id);
     if (!blob_content.has_value()) {
         return std::nullopt;
     }
@@ -76,7 +76,7 @@ std::optional<std::vector<std::byte>> hyper::read_blob(const std::filesystem::pa
     return decode_blob(blob_content_view);
 }
 
-std::optional<hyper::ObjectId> hyper::write_blob_from_file(const std::filesystem::path& objects_root, const std::filesystem::path& file_path) {
+std::optional<hyper::ObjectId> hyper::write_blob_from_file(const ObjectStore& object_store, const std::filesystem::path& file_path) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file_path, ec) || ec) {
         return std::nullopt;
@@ -99,5 +99,5 @@ std::optional<hyper::ObjectId> hyper::write_blob_from_file(const std::filesystem
     if (in.bad() || in.gcount() != read_size) {
         return std::nullopt;
     }
-    return write_blob(objects_root, content);
+    return write_blob(object_store, content);
 }

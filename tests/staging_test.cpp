@@ -83,8 +83,7 @@ TEST(StagingTest, StagesBinaryFileAndWritesBlob) {
     ASSERT_TRUE(std::filesystem::create_directories(working_directory));
     write_file(file_path, content);
 
-    const auto entry = hyper::stage_file(
-        repository,
+    const auto entry = repository.index().stage_file(
         working_directory,
         "data.bin"
     );
@@ -97,7 +96,7 @@ TEST(StagingTest, StagesBinaryFileAndWritesBlob) {
     auto object_id_bytes = entry->obj_id;
     const auto object_id = hyper::ObjectId::from_digest(object_id_bytes);
     ASSERT_TRUE(object_id.has_value());
-    const auto blob = hyper::read_blob(repository.objects_dir, *object_id);
+    const auto blob = hyper::read_blob(repository.objects(), *object_id);
     ASSERT_TRUE(blob.has_value());
     EXPECT_EQ(*blob, std::vector<std::byte>(content.begin(), content.end()));
 }
@@ -120,8 +119,7 @@ TEST(StagingTest, StagesExecutableFileWithExecutableMode) {
     );
     ASSERT_FALSE(error);
 
-    const auto entry = hyper::stage_file(
-        repository,
+    const auto entry = repository.index().stage_file(
         repository.work_tree,
         "script"
     );
@@ -137,8 +135,7 @@ TEST(StagingTest, RejectsMissingFile) {
         temporary_directory.path() / "repository"
     );
 
-    EXPECT_FALSE(hyper::stage_file(
-        repository,
+    EXPECT_FALSE(repository.index().stage_file(
         repository.work_tree,
         "missing.txt"
     ).has_value());
@@ -152,8 +149,7 @@ TEST(StagingTest, RejectsDirectory) {
     const auto directory_path = repository.work_tree / "directory";
     ASSERT_TRUE(std::filesystem::create_directory(directory_path));
 
-    EXPECT_FALSE(hyper::stage_file(
-        repository,
+    EXPECT_FALSE(repository.index().stage_file(
         repository.work_tree,
         "directory"
     ).has_value());
@@ -167,8 +163,7 @@ TEST(StagingTest, RejectsPathOutsideRepository) {
     const auto outside_path = temporary_directory.path() / "outside.txt";
     write_file(outside_path, std::array{std::byte{'x'}});
 
-    EXPECT_FALSE(hyper::stage_file(
-        repository,
+    EXPECT_FALSE(repository.index().stage_file(
         repository.work_tree,
         outside_path
     ).has_value());
@@ -182,8 +177,7 @@ TEST(StagingTest, RejectsRepositoryMetadataFile) {
     const auto metadata_file = repository.metadata_dir / "internal";
     write_file(metadata_file, std::array{std::byte{'x'}});
 
-    EXPECT_FALSE(hyper::stage_file(
-        repository,
+    EXPECT_FALSE(repository.index().stage_file(
         repository.work_tree,
         metadata_file
     ).has_value());
@@ -204,8 +198,7 @@ TEST(StagingTest, RejectsSymbolicLink) {
         GTEST_SKIP() << "symbolic links are unavailable: " << error.message();
     }
 
-    EXPECT_FALSE(hyper::stage_file(
-        repository,
+    EXPECT_FALSE(repository.index().stage_file(
         repository.work_tree,
         "link.txt"
     ).has_value());

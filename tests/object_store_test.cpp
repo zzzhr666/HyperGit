@@ -61,7 +61,7 @@ TEST(ObjectStoreTest, SplitsObjectIdIntoDirectoryAndFileName) {
     const auto object_id = test_object_id();
     const std::filesystem::path objects_root = ".hypergit/objects";
 
-    const auto actual = hyper::object_store_path(objects_root, object_id);
+    const auto actual = hyper::ObjectStore{objects_root}.path_for(object_id);
     const auto expected =
         objects_root
         / "47"
@@ -75,7 +75,7 @@ TEST(ObjectStoreTest, WorksWhenObjectsRootDoesNotExist) {
     const std::filesystem::path objects_root =
         "directory-that-does-not-exist/.hypergit/objects";
 
-    const auto actual = hyper::object_store_path(objects_root, object_id);
+    const auto actual = hyper::ObjectStore{objects_root}.path_for(object_id);
 
     EXPECT_EQ(
         actual,
@@ -91,8 +91,8 @@ TEST(ObjectStoreTest, NormalizesRootWithTrailingSeparator) {
     const std::filesystem::path root_with_separator = ".hypergit/objects/";
 
     EXPECT_EQ(
-        hyper::object_store_path(root_without_separator, object_id),
-        hyper::object_store_path(root_with_separator, object_id)
+        hyper::ObjectStore{root_without_separator}.path_for(object_id),
+        hyper::ObjectStore{root_with_separator}.path_for(object_id)
     );
 }
 
@@ -106,8 +106,8 @@ TEST(ObjectStoreTest, DifferentObjectIdsProduceDifferentPaths) {
     ASSERT_TRUE(second.has_value());
 
     EXPECT_NE(
-        hyper::object_store_path(".hypergit/objects", first),
-        hyper::object_store_path(".hypergit/objects", *second)
+        hyper::ObjectStore{".hypergit/objects"}.path_for(first),
+        hyper::ObjectStore{".hypergit/objects"}.path_for(*second)
     );
 }
 
@@ -115,13 +115,14 @@ TEST(ObjectStoreTest, WritesAndReadsObject) {
     TemporaryObjectStore store;
     const auto object = test_object();
 
-    const auto object_id = hyper::write_object(store.path(), object);
+    const hyper::ObjectStore object_store{store.path()};
+    const auto object_id = object_store.write(object);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto object_path = hyper::object_store_path(store.path(), *object_id);
+    const auto object_path = object_store.path_for(*object_id);
     EXPECT_TRUE(std::filesystem::is_regular_file(object_path));
 
-    const auto actual = hyper::read_object(store.path(), *object_id);
+    const auto actual = object_store.read(*object_id);
 
     ASSERT_TRUE(actual.has_value());
     EXPECT_EQ(*actual, object);
@@ -131,10 +132,11 @@ TEST(ObjectStoreTest, StoresCompressedObjectBytesOnDisk) {
     TemporaryObjectStore store;
     const auto object = test_object();
 
-    const auto object_id = hyper::write_object(store.path(), object);
+    const hyper::ObjectStore object_store{store.path()};
+    const auto object_id = object_store.write(object);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto object_path = hyper::object_store_path(store.path(), *object_id);
+    const auto object_path = object_store.path_for(*object_id);
     std::ifstream file(object_path, std::ios::binary);
     ASSERT_TRUE(file.is_open());
 
@@ -158,7 +160,8 @@ TEST(ObjectStoreTest, StoresCompressedObjectBytesOnDisk) {
 TEST(ObjectStoreTest, ReadingMissingObjectFails) {
     TemporaryObjectStore store;
 
-    const auto actual = hyper::read_object(store.path(), test_object_id());
+    const hyper::ObjectStore object_store{store.path()};
+    const auto actual = object_store.read(test_object_id());
 
     EXPECT_FALSE(actual.has_value());
 }
@@ -166,11 +169,12 @@ TEST(ObjectStoreTest, ReadingMissingObjectFails) {
 TEST(ObjectStoreTest, ReadingTamperedObjectFailsChecksumValidation) {
     TemporaryObjectStore store;
     const auto object = test_object();
-    const auto object_id = hyper::write_object(store.path(), object);
+    const hyper::ObjectStore object_store{store.path()};
+    const auto object_id = object_store.write(object);
 
     ASSERT_TRUE(object_id.has_value());
 
-    const auto object_path = hyper::object_store_path(store.path(), *object_id);
+    const auto object_path = object_store.path_for(*object_id);
     std::fstream file(object_path, std::ios::binary | std::ios::in | std::ios::out);
     ASSERT_TRUE(file.is_open());
     file.seekp(0);
@@ -179,7 +183,7 @@ TEST(ObjectStoreTest, ReadingTamperedObjectFailsChecksumValidation) {
     ASSERT_TRUE(file);
     file.close();
 
-    const auto actual = hyper::read_object(store.path(), *object_id);
+    const auto actual = object_store.read(*object_id);
 
     EXPECT_FALSE(actual.has_value());
 }

@@ -66,14 +66,14 @@ namespace {
         std::vector<hyper::CacheEntry> entries;
         entries.reserve(args.size());
         for (const std::filesystem::path file : args) {
-            auto entry_opt = hyper::stage_file(repository, current_path, file);
+            auto entry_opt = repository.index().stage_file(current_path, file);
             if (!entry_opt.has_value()) {
                 std::cerr << std::format("failed to stage file: {}\n", file.string());
                 return 1;
             }
             entries.emplace_back(entry_opt.value());
         }
-        return hyper::update_index(repository, entries) ? 0 : 1;
+        return repository.index().update(entries) ? 0 : 1;
     }
     int run_write_tree(const std::span<const std::string_view> args) {
         if (!args.empty()) {
@@ -91,17 +91,17 @@ namespace {
             std::cerr << std::format("failed to find hyperGit repository\n");
             return 1;
         }
-        const auto index = hyper::cache::read_cache_file(repository->metadata_dir / hyper::IndexFileName);
+        const auto index = repository->index().read();
         if (!index.has_value()) {
             std::cerr << std::format("failed to read cache file\n");
             return 1;
         }
-        const auto obj_id = hyper::write_tree_from_index(repository->objects_dir,index.value().entries);
+        const auto obj_id = hyper::write_tree_from_index(repository->objects(), index.value().entries);
         if (!obj_id.has_value()) {
             std::cerr << std::format("failed to write tree\n");
             return 1;
         }
-        std::cout << std::format("{}\n",obj_id.value().to_hex());
+        std::cout << std::format("{}\n", obj_id.value().to_hex());
         return 0;
     }
 }

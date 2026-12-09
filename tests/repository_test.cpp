@@ -32,6 +32,15 @@ private:
     std::filesystem::path path_;
 };
 
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    EXPECT_TRUE(file.is_open());
+    return {
+        std::istreambuf_iterator<char>{file},
+        std::istreambuf_iterator<char>{},
+    };
+}
+
 } // namespace
 
 TEST(RepositoryTest, CreatesRepositoryAndObjectsDirectories) {
@@ -61,16 +70,37 @@ TEST(RepositoryTest, CreatesMissingWorkTree) {
     ));
 }
 
+TEST(RepositoryTest, CreatesSymbolicHeadForDefaultBranch) {
+    TemporaryDirectory temporary_directory;
+
+    ASSERT_TRUE(hyper::init_repository(temporary_directory.path()));
+
+    const auto head_path = temporary_directory.path() /
+        hyper::RepositoryDirectoryName / "HEAD";
+    EXPECT_TRUE(std::filesystem::is_regular_file(head_path));
+    EXPECT_EQ(read_file(head_path), "ref: refs/heads/main\n");
+}
+
 TEST(RepositoryTest, IsIdempotent) {
     TemporaryDirectory temporary_directory;
 
     ASSERT_TRUE(hyper::init_repository(temporary_directory.path()));
+    const auto head_path = temporary_directory.path() /
+        hyper::RepositoryDirectoryName / "HEAD";
+    {
+        std::ofstream head(head_path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(head.is_open());
+        head << "ref: refs/heads/feature\n";
+        ASSERT_TRUE(head.good());
+    }
+
     ASSERT_TRUE(hyper::init_repository(temporary_directory.path()));
 
     EXPECT_TRUE(std::filesystem::is_directory(
         temporary_directory.path() / hyper::RepositoryDirectoryName /
             hyper::ObjectsDirectoryName
     ));
+    EXPECT_EQ(read_file(head_path), "ref: refs/heads/feature\n");
 }
 
 TEST(RepositoryTest, RejectsWorkTreeThatIsAFile) {
