@@ -508,3 +508,59 @@ TEST(CommandTest, LogPrintsNothingForUnbornHeadAndRejectsInvalidInvocation) {
         EXPECT_NE(hyper::command::dispatch("log", no_args), 0);
     }
 }
+
+TEST(CommandTest, StatusPrintsCleanMessageForCleanWorkTree) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    const std::span<const std::string_view> args;
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(hyper::command::dispatch("status", args), 0);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "working tree clean\n");
+}
+
+TEST(CommandTest, StatusPrintsTrackedWorkingTreeChangesInIndexOrder) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_file(repository_path / "deleted.txt", std::array{std::byte{'d'}});
+    write_file(repository_path / "modified.txt", std::array{std::byte{'m'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 2> add_args = {
+        "modified.txt",
+        "deleted.txt",
+    };
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    ASSERT_TRUE(std::filesystem::remove(repository_path / "deleted.txt"));
+    write_file(repository_path / "modified.txt", std::array{std::byte{'x'}});
+
+    const std::span<const std::string_view> status_args;
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(hyper::command::dispatch("status", status_args), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStdout(),
+        "deleted: deleted.txt\n"
+        "modified: modified.txt\n"
+    );
+}
+
+TEST(CommandTest, StatusRejectsArgumentsAndInvocationOutsideRepository) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> args = {"unexpected"};
+        EXPECT_NE(hyper::command::dispatch("status", args), 0);
+    }
+
+    {
+        CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
+        const std::span<const std::string_view> args;
+        EXPECT_NE(hyper::command::dispatch("status", args), 0);
+    }
+}

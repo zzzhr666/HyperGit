@@ -351,6 +351,46 @@ TEST(BlobTest, WritesBinaryFileAsBlob) {
     EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
 }
 
+TEST(BlobTest, CalculatesObjectIdFromEmptyFile) {
+    TemporaryObjectStore store;
+    const auto file_path = store.path() / "empty";
+    const std::vector<std::byte> content;
+    write_file(file_path, content);
+
+    const auto object_id = hyper::calculate_blob_id_from_file(file_path);
+    const auto expected_id = hyper::calculate_blob_id(content);
+
+    ASSERT_TRUE(object_id.has_value());
+    ASSERT_TRUE(expected_id.has_value());
+    EXPECT_EQ(*object_id, *expected_id);
+}
+
+TEST(BlobTest, CalculatesObjectIdFromBinaryFile) {
+    TemporaryObjectStore store;
+    const auto file_path = store.path() / "binary";
+    const std::array content{
+        std::byte{0x00},
+        std::byte{0x7F},
+        std::byte{0xFF},
+        std::byte{0x00},
+    };
+    write_file(file_path, content);
+
+    const auto object_id = hyper::calculate_blob_id_from_file(file_path);
+    const auto expected_id = hyper::calculate_blob_id(content);
+
+    ASSERT_TRUE(object_id.has_value());
+    ASSERT_TRUE(expected_id.has_value());
+    EXPECT_EQ(*object_id, *expected_id);
+}
+
+TEST(BlobTest, CalculatingObjectIdFromMissingFileOrDirectoryFails) {
+    TemporaryObjectStore store;
+
+    EXPECT_FALSE(hyper::calculate_blob_id_from_file(store.path() / "missing"));
+    EXPECT_FALSE(hyper::calculate_blob_id_from_file(store.path()));
+}
+
 TEST(BlobTest, WritingMissingFileFails) {
     TemporaryObjectStore store;
     const hyper::ObjectStore object_store{store.path()};

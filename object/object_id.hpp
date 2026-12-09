@@ -17,7 +17,7 @@ namespace hyper {
 
         [[nodiscard]] std::string to_hex() const;
 
-        [[nodiscard]] std::array<std::byte,32> data() const {
+        [[nodiscard]] const std::array<std::byte,32>& data() const {
             return summary_;
         }
 

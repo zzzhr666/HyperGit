@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(hyperGit)
+project(HyperGit)
 
 # ---------------------------------------------------------------------------
 # Project-wide settings
@@ -57,6 +57,7 @@ set(HYPERGIT_SOURCES
         repository/history_service.cpp
         command/command.cpp
         utility/temp_file_guard.cpp
+        repository/status_service.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -98,6 +99,7 @@ add_executable(HyperGitTests
         tests/config_test.cpp
         tests/commit_service_test.cpp
         tests/history_service_test.cpp
+        tests/status_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp

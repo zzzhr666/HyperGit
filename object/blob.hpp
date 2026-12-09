@@ -25,4 +25,6 @@ namespace hyper {
 
     std::optional<ObjectId> write_blob_from_file(const ObjectStore& object_store, const std::filesystem::path& file_path);
 
+    std::optional<ObjectId> calculate_blob_id_from_file(const std::filesystem::path& file_path);
+
 }

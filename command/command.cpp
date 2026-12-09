@@ -14,6 +14,7 @@
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
 #include "repository/repository.hpp"
+#include "repository/status_service.hpp"
 
 namespace {
     using Handler = int (*)(std::span<const std::string_view> args);
@@ -28,6 +29,7 @@ namespace {
     int run_write_tree(std::span<const std::string_view> args);
     int run_commit(std::span<const std::string_view> args);
     int run_log(std::span<const std::string_view> args);
+    int run_status(std::span<const std::string_view> args);
 
     void print_commit_record(const hyper::CommitRecord& record) {
         const auto& commit = record.commit;
@@ -51,6 +53,7 @@ namespace {
         CommandEntry{.name = "write-tree", .handler = run_write_tree},
         CommandEntry{.name = "commit", .handler = run_commit},
         CommandEntry{.name = "log", .handler = run_log},
+        CommandEntry{.name = "status", .handler = run_status},
     };
 
 
@@ -197,6 +200,47 @@ namespace {
         }
         for (const auto& commit : commits_opt.value()) {
             print_commit_record(commit);
+        }
+        return 0;
+    }
+
+    int run_status(std::span<const std::string_view> args) {
+        if (!args.empty()) {
+            std::cerr << std::format("unexpected arguments\n");
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("invalid path:{}\n", current_path.string());
+            return 1;
+        }
+        auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("failed to find hyperGit repository\n");
+            return 1;
+        }
+        auto changes_opt = hyper::read_work_tree_changes(repository.value());
+        if (!changes_opt.has_value()) {
+            std::cerr << std::format("failed to read work tree changes\n");
+            return 1;
+        }
+        if (changes_opt.value().empty()) {
+            std::cout << std::format("working tree clean\n");
+            return 0;
+        }
+        for (const auto& [path,kind] : changes_opt.value()) {
+            switch (kind) {
+            case hyper::WorkTreeChangeKind::Deleted:
+                std::cout << std::format("deleted: {}\n", path.string());
+                break;
+            case hyper::WorkTreeChangeKind::Modified:
+                std::cout << std::format("modified: {}\n", path.string());
+                break;
+            default:
+                std::cerr << std::format("unknown change kind: {}\n", path.string());
+                return 1;
+            }
         }
         return 0;
     }
