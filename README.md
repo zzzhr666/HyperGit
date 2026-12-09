@@ -1,76 +1,135 @@
 # HyperGit
 
-HyperGit 是一个使用 C++20 编写的 Git 风格版本控制系统学习项目。
+HyperGit 是一个用 C++20 编写的 Git 风格版本控制系统学习项目。
 
-本项目以 Linus Torvalds 于 2005 年编写的早期 Git 实现为参考，学习版本控制系统中的对象存储、内容寻址、索引、提交历史和文件格式设计。
+项目以 Linus Torvalds 在 2005 年 4 月 8 日创建 Git 时的早期设计为学习线索：理解内容寻址对象库、index、tree、commit 和 ref 如何协作；再使用现代 C++ 与跨平台标准库重新实现这些核心思想。
 
-HyperGit 不以兼容 Git 为目标，而是希望在理解 Git 核心思想的基础上，使用现代 C++ 和跨平台设计重新实现一个类似 Git 的系统。
+HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当前使用 SHA-256 和 Zstd，并尽量避免 POSIX 专属接口。
 
-当前项目已经完成了跨平台 cache/index 文件的基础设计，包括：
+## 当前能力
 
-- 二进制数据的读写；
-- 大端序数据格式；
-- SHA-256 摘要计算；
-- `CacheHeader`、`CacheEntry` 和 `CacheIndex`；
-- cache 文件的序列化和反序列化；
-- cache 文件 checksum 校验；
-- 基于 `std::filesystem::path` 的跨平台路径表示；
-- 文件读写和相关测试。
+- 初始化 `.hypergit` 仓库；
+- SHA-256 内容寻址的 loose object 存储；
+- Zstd 压缩对象；
+- blob、tree、commit 对象的编码、解码、读写；
+- 基于 `std::filesystem::path` 的跨平台 index；
+- 将 index 转换为嵌套 tree；
+- 基于 `HEAD` 符号引用和 branch ref 的线性提交；
+- 原子更新 index、ref 和配置文件；
+- `init`、`add`、`write-tree`、`commit -m` 命令；
+- 174 个自动化测试。
 
-项目仍处于早期开发阶段，后续将继续实现对象库、工作区管理、提交、分支和历史遍历等功能。
+当前尚未实现历史遍历、`log`、分支切换、工作区恢复、删除暂存项、远程仓库、合并和 Git 兼容。
 
-## Quick Start
+## 环境要求
 
-### 环境要求
-
-- C++20 编译器；
+- 支持 C++20 的编译器；
 - CMake 3.20 或更高版本；
-- OpenSSL；
-- GoogleTest。
+- OpenSSL（SHA-256）；
+- Zstd；
+- GoogleTest（构建测试时需要）。
 
-### 构建项目
-
-```bash
-cmake -S . -B build
-cmake --build build
-```
-
-### 运行测试
+## 构建与测试
 
 ```bash
-ctest --test-dir build --output-on-failure
+cmake -S . -B cmake-build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build-release
+ctest --test-dir cmake-build-release --output-on-failure
 ```
 
-当前版本主要用于验证底层数据结构、二进制格式、SHA-256 和 cache 文件持久化功能。
-
-随着项目继续开发，HyperGit 将逐步提供类似以下的命令行使用方式：
+可执行文件为 `HyperGit`；在类 Unix 环境下通常位于：
 
 ```bash
-hypergit init
-hypergit add <path>
-hypergit commit
-hypergit log
+./cmake-build-release/HyperGit
 ```
 
-具体命令会随着对象库和命令行接口的实现逐步确定。
+## 最小使用流程
 
-## 与 Git 的差异
+初始化仓库：
 
-HyperGit 借鉴 Git 的核心思想，但不追求与 Git 的命令、文件格式或仓库完全兼容。
+```bash
+HyperGit init
+```
 
-| 对比项           | Git                                        | HyperGit                                                       |
-|------------------|--------------------------------------------|----------------------------------------------------------------|
-| 项目目标         | 面向实际使用的成熟版本控制系统             | 面向学习和设计实践的 Git 风格版本控制系统                      |
-| 实现语言         | C                                          | C++20                                                          |
-| 平台接口         | 大量使用 POSIX 和平台相关接口              | 尽量使用 C++ 标准库和跨平台接口                                |
-| 哈希算法         | 早期设计使用 SHA-1，现代 Git 支持 SHA-256  | 默认设计使用 SHA-256                                           |
-| cache/index 格式 | 使用 Git 自己的格式                        | 使用自定义的跨平台格式                                         |
-| 整数编码         | 采用 Git 规定的格式                        | 统一使用大端序                                                 |
-| 路径表示         | 受 Git 和平台实现影响                      | 内存中使用 `std::filesystem::path`，磁盘中保存规范化的相对路径 |
-| 文件元数据       | 包含较多 Unix/POSIX 风格元数据             | 保留修改时间、文件大小和对象 ID，避免依赖 POSIX `stat` 字段    |
-| cache 校验       | 使用校验摘要验证 cache 内容                | 使用 SHA-256 校验 cache 文件内容                               |
-| 仓库兼容性       | 支持 Git 仓库和 Git 工具链                 | 不保证读取或写入现有 Git 仓库                                  |
-| 当前功能         | 已具备完整的版本控制能力                   | 当前主要完成 cache/index 基础设施                              |
-| 后续功能         | 已支持对象库、提交、分支、远程和合并等功能 | 计划逐步实现对象库、tree、commit、branch、remote 和 merge      |
+初始化会创建：
 
-HyperGit 的实现会优先关注设计理解、数据结构、文件格式、错误处理和可测试性，并在此基础上逐步发展为一个更加现代化的 Git 风格版本控制系统。
+```text
+.hypergit/
+├── HEAD
+└── objects/
+```
+
+其中 `HEAD` 初始内容为 `ref: refs/heads/main`；`main` 在首次提交前是 unborn branch。
+
+提交前需要配置身份。当前尚未提供 `config` 命令，因此请手动创建 `.hypergit/config`：
+
+```ini
+[user]
+name = Ada Lovelace
+email = ada@example.com
+```
+
+暂存文件：
+
+```bash
+HyperGit add README.md src/main.cpp
+```
+
+从当前 index 创建并输出根 tree 的对象 ID：
+
+```bash
+HyperGit write-tree
+```
+
+创建提交：
+
+```bash
+HyperGit commit -m "Initial snapshot"
+```
+
+`commit` 会从当前 index 创建 tree，再创建 commit，最后将 `HEAD` 指向的 branch ref 更新为新 commit。首次提交没有 parent；后续提交将当前 branch 的 commit 作为唯一 parent。
+
+当前 author 与 committer 都来自 `.hypergit/config` 中的 `[user]` 身份；时间使用 Unix 秒，时区暂时固定为 `+0000`。
+
+## 数据模型
+
+```text
+工作区文件
+   │ add
+   ▼
+index ──► blob objects
+   │ commit
+   ▼
+tree object ──► commit object ──► refs/heads/main
+                                      ▲
+                                      │
+                                     HEAD
+```
+
+- `ObjectStore`：负责压缩、写入、读取和校验内容寻址对象；
+- `Index`：负责暂存文件、维护有序 index；
+- `Tree`：表示一个目录快照，目录可递归引用子 tree；
+- `Commit`：记录根 tree、父提交、author、committer 和消息；
+- `ReferenceStore`：读取 `HEAD`，并原子更新 branch ref；
+- `RepositoryConfig`：读写当前最小的 `[user]` 身份配置；
+- `Repository`：聚合上述带状态的仓库组件。
+
+## 与 Git 的主要差异
+
+| 项目 | Git | HyperGit |
+|---|---|---|
+| 目标 | 通用、成熟的版本控制系统 | 学习 Git 核心设计的 C++ 实践 |
+| 哈希 | SHA-1 或 SHA-256 | SHA-256 |
+| 对象压缩 | zlib | Zstd |
+| 平台抽象 | 包含大量平台相关实现 | 优先使用 C++ 标准库与 `std::filesystem` |
+| index | Git index 格式 | 自定义、带 SHA-256 校验的格式 |
+| 仓库兼容 | 与 Git 工具链兼容 | 不兼容 Git 仓库 |
+| 当前提交模型 | 完整 DAG、分支和合并 | 仅支持当前 HEAD branch 的线性提交 |
+
+## 设计原则
+
+- 学习思想，而不是逐行复制早期 Git；
+- 优先保持对象格式、索引和引用更新可验证；
+- 先实现小而完整的路径，再逐步增加功能；
+- 所有关键行为以自动化测试固定；
+- 以跨平台为前提，避免将 POSIX 文件元数据作为核心模型。
