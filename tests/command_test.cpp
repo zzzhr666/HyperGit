@@ -2,6 +2,7 @@
 #include "index/cache.hpp"
 #include "index/cache_file.hpp"
 #include "object/blob.hpp"
+#include "object/commit.hpp"
 #include "object/tree.hpp"
 #include "repository/repository.hpp"
 
@@ -177,8 +178,8 @@ TEST(CommandTest, AddStagesAllFilesAndWritesOneSortedIndex) {
         std::filesystem::path("src") / "data.bin"
     );
 
-    const auto objects_dir = repository_path / hyper::RepositoryDirectoryName /
-                             hyper::ObjectsDirectoryName;
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
     auto readme_digest = index->entries[0].obj_id;
     auto binary_digest = index->entries[1].obj_id;
     const auto readme_id = hyper::ObjectId::from_digest(readme_digest);
@@ -186,13 +187,13 @@ TEST(CommandTest, AddStagesAllFilesAndWritesOneSortedIndex) {
     ASSERT_TRUE(readme_id.has_value());
     ASSERT_TRUE(binary_id.has_value());
     EXPECT_EQ(
-        hyper::read_blob(objects_dir, *readme_id),
+        hyper::read_blob(repository->objects(), *readme_id),
         std::optional<std::vector<std::byte>>(
             std::vector<std::byte>(readme_content.begin(), readme_content.end())
         )
     );
     EXPECT_EQ(
-        hyper::read_blob(objects_dir, *binary_id),
+        hyper::read_blob(repository->objects(), *binary_id),
         std::optional<std::vector<std::byte>>(
             std::vector<std::byte>(binary_content.begin(), binary_content.end())
         )
@@ -300,10 +301,7 @@ TEST(CommandTest, WriteTreeWritesIndexSnapshotAndPrintsOnlyRootObjectId) {
 
     const auto repository = hyper::find_repository(repository_path);
     ASSERT_TRUE(repository.has_value());
-    const auto root_tree = hyper::read_tree(
-        repository->objects_dir,
-        *object_id
-    );
+    const auto root_tree = hyper::read_tree(repository->objects(), *object_id);
     ASSERT_TRUE(root_tree.has_value());
     ASSERT_EQ(root_tree->entries().size(), 2U);
     EXPECT_EQ(root_tree->entries()[0].name, "README.md");
@@ -330,4 +328,98 @@ TEST(CommandTest, WriteTreeRejectsArgumentsAndMissingOrExternalRepository) {
         const std::span<const std::string_view> no_args;
         EXPECT_NE(hyper::command::dispatch("write-tree", no_args), 0);
     }
+}
+
+TEST(CommandTest, CommitUsesConfiguredIdentityAndPrintsNewCommitId) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "README.md", std::array{std::byte{'x'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"README.md"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "Initial snapshot\n",
+    };
+    const auto earliest_timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+    ).count();
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    const auto output = testing::internal::GetCapturedStdout();
+    const auto latest_timestamp = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()
+    ).count();
+
+    ASSERT_EQ(output.size(), 65U);
+    ASSERT_EQ(output.back(), '\n');
+    const auto commit_id = hyper::ObjectId::from_hex(
+        std::string_view(output).substr(0, output.size() - 1)
+    );
+    ASSERT_TRUE(commit_id.has_value());
+
+    const auto commit = hyper::read_commit(repository->objects(), *commit_id);
+    ASSERT_TRUE(commit.has_value());
+    EXPECT_EQ(commit->message, "Initial snapshot\n");
+    EXPECT_EQ(commit->author.name, "Ada Lovelace");
+    EXPECT_EQ(commit->author.email, "ada@example.com");
+    EXPECT_EQ(commit->committer.name, commit->author.name);
+    EXPECT_EQ(commit->committer.email, commit->author.email);
+    EXPECT_EQ(commit->committer.timestamp, commit->author.timestamp);
+    EXPECT_EQ(
+        commit->committer.utc_offset_minutes,
+        commit->author.utc_offset_minutes
+    );
+    EXPECT_EQ(commit->author.utc_offset_minutes, 0);
+    EXPECT_GE(commit->author.timestamp, earliest_timestamp);
+    EXPECT_LE(commit->author.timestamp, latest_timestamp);
+
+    const auto head_reference = repository->references().read_head();
+    ASSERT_TRUE(head_reference.has_value());
+    const auto current = repository->references().read(*head_reference);
+    ASSERT_TRUE(current.has_value());
+    EXPECT_EQ(current->object_id, std::optional<hyper::ObjectId>{*commit_id});
+}
+
+TEST(CommandTest, CommitRejectsInvalidArgumentsAndMissingIdentity) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_file(repository_path / "README.md", std::array{std::byte{'x'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"README.md"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+
+    constexpr std::array<std::string_view, 1> missing_message = {"-m"};
+    EXPECT_NE(hyper::command::dispatch("commit", missing_message), 0);
+
+    constexpr std::array<std::string_view, 2> unsupported_option = {
+        "--message",
+        "message",
+    };
+    EXPECT_NE(hyper::command::dispatch("commit", unsupported_option), 0);
+
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "message",
+    };
+    EXPECT_NE(hyper::command::dispatch("commit", commit_args), 0);
+
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    const auto head_reference = repository->references().read_head();
+    ASSERT_TRUE(head_reference.has_value());
+    const auto current = repository->references().read(*head_reference);
+    ASSERT_TRUE(current.has_value());
+    EXPECT_FALSE(current->object_id.has_value());
 }

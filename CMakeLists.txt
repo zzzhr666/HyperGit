@@ -41,18 +41,20 @@ set(HYPERGIT_SOURCES
         serialization/binary_reader.cpp
         index/cache_codec.cpp
         index/cache_file.cpp
+        index/staging.cpp
         crypto/sha256.cpp
         object/object_id.cpp
         object/blob.cpp
         object/tree.cpp
+        object/commit.cpp
         storage/object_store.cpp
+        storage/compression.cpp
         repository/repository.cpp
         repository/repository_path.cpp
         repository/reference.cpp
         repository/config.cpp
-        storage/compression.cpp
+        repository/commit_service.cpp
         command/command.cpp
-        index/staging.cpp
         utility/temp_file_guard.cpp
 )
 
@@ -87,11 +89,13 @@ add_executable(HyperGitTests
         tests/cache_file_test.cpp
         tests/blob_test.cpp
         tests/tree_test.cpp
+        tests/commit_test.cpp
         tests/compression_test.cpp
         tests/object_store_test.cpp
         tests/repository_test.cpp
         tests/reference_test.cpp
         tests/config_test.cpp
+        tests/commit_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp
