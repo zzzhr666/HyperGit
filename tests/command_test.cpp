@@ -521,7 +521,7 @@ TEST(CommandTest, StatusPrintsCleanMessageForCleanWorkTree) {
     EXPECT_EQ(testing::internal::GetCapturedStdout(), "working tree clean\n");
 }
 
-TEST(CommandTest, StatusPrintsTrackedWorkingTreeChangesInIndexOrder) {
+TEST(CommandTest, StatusPrintsStagedAndUnstagedChangesInPathOrder) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";
     ASSERT_TRUE(hyper::init_repository(repository_path));
@@ -542,6 +542,11 @@ TEST(CommandTest, StatusPrintsTrackedWorkingTreeChangesInIndexOrder) {
     EXPECT_EQ(hyper::command::dispatch("status", status_args), 0);
     EXPECT_EQ(
         testing::internal::GetCapturedStdout(),
+        "Changes staged for commit:\n"
+        "added: deleted.txt\n"
+        "added: modified.txt\n"
+        "\n"
+        "Changes not staged for commit:\n"
         "deleted: deleted.txt\n"
         "modified: modified.txt\n"
     );

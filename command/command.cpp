@@ -220,26 +220,60 @@ namespace {
             std::cerr << std::format("failed to find hyperGit repository\n");
             return 1;
         }
-        auto changes_opt = hyper::read_work_tree_changes(repository.value());
-        if (!changes_opt.has_value()) {
+        auto index_changes = hyper::read_index_change_from_HEAD(repository.value());
+        if (!index_changes.has_value()) {
+            std::cerr << std::format("failed to read index_changes\n");
+            return 1;
+        }
+        auto worktree_changes_opt = hyper::read_work_tree_changes(repository.value());
+        if (!worktree_changes_opt.has_value()) {
             std::cerr << std::format("failed to read work tree changes\n");
             return 1;
         }
-        if (changes_opt.value().empty()) {
+        const bool worktree_empty = worktree_changes_opt.value().empty();
+        const bool index_changes_empty = index_changes.value().empty();
+        if (worktree_empty && index_changes_empty) {
             std::cout << std::format("working tree clean\n");
             return 0;
         }
-        for (const auto& [path,kind] : changes_opt.value()) {
-            switch (kind) {
-            case hyper::WorkTreeChangeKind::Deleted:
-                std::cout << std::format("deleted: {}\n", path.string());
-                break;
-            case hyper::WorkTreeChangeKind::Modified:
-                std::cout << std::format("modified: {}\n", path.string());
-                break;
-            default:
-                std::cerr << std::format("unknown change kind: {}\n", path.string());
-                return 1;
+        if (!index_changes_empty) {
+            std::cout << std::format("Changes staged for commit:\n");
+            for (const auto& [path,kind] : index_changes.value()) {
+                switch (kind) {
+                case hyper::IndexChangeKind::Added:
+                    std::cout << std::format("added: {}\n", path.string());
+                    break;
+                case hyper::IndexChangeKind::Deleted:
+                    std::cout << std::format("deleted: {}\n", path.string());
+                    break;
+                case hyper::IndexChangeKind::Modified:
+                    std::cout << std::format("modified: {}\n", path.string());
+                    break;
+                default:
+                    std::cerr << std::format("unknown change kind: {}\n", path.string());
+                    return 1;
+                }
+            }
+        }
+
+
+        if (!worktree_empty && !index_changes_empty) {
+            std::cout << '\n';
+        }
+        if (!worktree_empty) {
+            std::cout << std::format("Changes not staged for commit:\n");
+            for (const auto& [path,kind] : worktree_changes_opt.value()) {
+                switch (kind) {
+                case hyper::WorkTreeChangeKind::Deleted:
+                    std::cout << std::format("deleted: {}\n", path.string());
+                    break;
+                case hyper::WorkTreeChangeKind::Modified:
+                    std::cout << std::format("modified: {}\n", path.string());
+                    break;
+                default:
+                    std::cerr << std::format("unknown change kind: {}\n", path.string());
+                    return 1;
+                }
             }
         }
         return 0;

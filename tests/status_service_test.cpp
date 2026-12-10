@@ -1,15 +1,21 @@
 #include "repository/status_service.hpp"
 
 #include <array>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
+#include "index/cache_file.hpp"
+#include "object/commit.hpp"
+#include "repository/commit_service.hpp"
 #include "repository/repository.hpp"
 
 namespace {
@@ -86,6 +92,29 @@ void stage_file(
     ASSERT_TRUE(repository.index().update(std::array{*entry}));
 }
 
+hyper::CommitSignature signature(const std::int64_t timestamp) {
+    return {
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+        .timestamp = timestamp,
+        .utc_offset_minutes = 0,
+    };
+}
+
+hyper::ObjectId commit_index(
+    const hyper::Repository& repository,
+    const std::string_view message
+) {
+    const auto object_id = hyper::create_commit_from_index(
+        repository,
+        message,
+        signature(1),
+        signature(1)
+    );
+    EXPECT_TRUE(object_id.has_value());
+    return *object_id;
+}
+
 } // namespace
 
 TEST(StatusServiceTest, ReportsCleanTrackedFileOutsideWorkTree) {
@@ -149,4 +178,123 @@ TEST(StatusServiceTest, ReturnsNoChangesWhenIndexDoesNotExist) {
 
     ASSERT_TRUE(changes.has_value());
     EXPECT_TRUE(changes->empty());
+}
+
+TEST(StatusServiceTest, ReportsAllIndexEntriesAddedForUnbornHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(repository.work_tree / "z.txt", std::array{std::byte{'z'}});
+    write_file(repository.work_tree / "a.txt", std::array{std::byte{'a'}});
+    stage_file(repository, "z.txt");
+    stage_file(repository, "a.txt");
+
+    const auto changes = hyper::read_index_change_from_HEAD(repository);
+
+    ASSERT_TRUE(changes.has_value());
+    ASSERT_EQ(changes->size(), 2U);
+    EXPECT_EQ((*changes)[0].path, "a.txt");
+    EXPECT_EQ((*changes)[0].kind, hyper::IndexChangeKind::Added);
+    EXPECT_EQ((*changes)[1].path, "z.txt");
+    EXPECT_EQ((*changes)[1].kind, hyper::IndexChangeKind::Added);
+}
+
+TEST(StatusServiceTest, ReportsNoIndexChangesWhenIndexMatchesHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(repository.work_tree / "README.md", std::array{std::byte{'r'}});
+    stage_file(repository, "README.md");
+    commit_index(repository, "baseline");
+
+    const auto changes = hyper::read_index_change_from_HEAD(repository);
+
+    ASSERT_TRUE(changes.has_value());
+    EXPECT_TRUE(changes->empty());
+}
+
+TEST(StatusServiceTest, ReportsAddedModifiedAndDeletedIndexChangesFromHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(repository.work_tree / "deleted.txt", std::array{std::byte{'d'}});
+    write_file(repository.work_tree / "modified.txt", std::array{std::byte{'m'}});
+    stage_file(repository, "deleted.txt");
+    stage_file(repository, "modified.txt");
+    commit_index(repository, "baseline");
+
+    write_file(repository.work_tree / "modified.txt", std::array{std::byte{'x'}});
+    write_file(repository.work_tree / "added.txt", std::array{std::byte{'a'}});
+    stage_file(repository, "modified.txt");
+    stage_file(repository, "added.txt");
+
+    auto index = repository.index().read();
+    ASSERT_TRUE(index.has_value());
+    std::erase_if(index->entries, [](const hyper::CacheEntry& entry) {
+        return entry.path == "deleted.txt";
+    });
+    ASSERT_TRUE(hyper::cache::write_cache_file(
+        repository.metadata_dir / hyper::IndexFileName,
+        *index
+    ));
+
+    const auto changes = hyper::read_index_change_from_HEAD(repository);
+
+    ASSERT_TRUE(changes.has_value());
+    ASSERT_EQ(changes->size(), 3U);
+    EXPECT_EQ((*changes)[0].path, "added.txt");
+    EXPECT_EQ((*changes)[0].kind, hyper::IndexChangeKind::Added);
+    EXPECT_EQ((*changes)[1].path, "deleted.txt");
+    EXPECT_EQ((*changes)[1].kind, hyper::IndexChangeKind::Deleted);
+    EXPECT_EQ((*changes)[2].path, "modified.txt");
+    EXPECT_EQ((*changes)[2].kind, hyper::IndexChangeKind::Modified);
+}
+
+TEST(StatusServiceTest, ReportsModeOnlyChangeAsModified) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(repository.work_tree / "script", std::array{std::byte{'x'}});
+    stage_file(repository, "script");
+    commit_index(repository, "baseline");
+
+    auto index = repository.index().read();
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    index->entries.front().mode = hyper::FileMode::Executable;
+    ASSERT_TRUE(hyper::cache::write_cache_file(
+        repository.metadata_dir / hyper::IndexFileName,
+        *index
+    ));
+
+    const auto changes = hyper::read_index_change_from_HEAD(repository);
+
+    ASSERT_TRUE(changes.has_value());
+    ASSERT_EQ(changes->size(), 1U);
+    EXPECT_EQ(changes->front().path, "script");
+    EXPECT_EQ(changes->front().kind, hyper::IndexChangeKind::Modified);
+}
+
+TEST(StatusServiceTest, ReportsHeadEntriesDeletedWhenIndexDoesNotExist) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(repository.work_tree / "README.md", std::array{std::byte{'r'}});
+    stage_file(repository, "README.md");
+    commit_index(repository, "baseline");
+    ASSERT_TRUE(std::filesystem::remove(
+        repository.metadata_dir / hyper::IndexFileName
+    ));
+
+    const auto changes = hyper::read_index_change_from_HEAD(repository);
+
+    ASSERT_TRUE(changes.has_value());
+    ASSERT_EQ(changes->size(), 1U);
+    EXPECT_EQ(changes->front().path, "README.md");
+    EXPECT_EQ(changes->front().kind, hyper::IndexChangeKind::Deleted);
 }

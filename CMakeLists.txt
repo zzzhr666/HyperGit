@@ -58,6 +58,7 @@ set(HYPERGIT_SOURCES
         command/command.cpp
         utility/temp_file_guard.cpp
         repository/status_service.cpp
+        repository/tree_snapshot_service.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -100,6 +101,7 @@ add_executable(HyperGitTests
         tests/commit_service_test.cpp
         tests/history_service_test.cpp
         tests/status_service_test.cpp
+        tests/tree_snapshot_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp
