@@ -1,5 +1,7 @@
 #include "status_service.hpp"
 
+#include <algorithm>
+
 #include "repository.hpp"
 #include "tree_snapshot_service.hpp"
 #include "object/blob.hpp"
@@ -30,7 +32,7 @@ namespace {
 
     std::vector<hyper::IndexChange> difference(std::vector<hyper::CacheEntry>& index_entries, std::vector<hyper::TreeSnapshotEntry>& snapshot_entries) {
         std::vector<hyper::IndexChange> changes;
-        std::size_t i = 0,j = 0;
+        std::size_t i = 0, j = 0;
         while (i < index_entries.size() && j < snapshot_entries.size()) {
             auto& index_entry = index_entries[i];
             auto& snapshot_entry = snapshot_entries[j];
@@ -50,7 +52,7 @@ namespace {
             ++i, ++j;
         }
         while (i < index_entries.size()) {
-            changes.emplace_back(std::move(index_entries[i].path),hyper::IndexChangeKind::Added);
+            changes.emplace_back(std::move(index_entries[i].path), hyper::IndexChangeKind::Added);
             ++i;
         }
         while (j < snapshot_entries.size()) {
@@ -125,7 +127,7 @@ std::optional<std::vector<hyper::IndexChange>> hyper::read_index_change_from_HEA
     if (!object_id.has_value()) {
         return handle_unborn_HEAD(index_entries);
     }
-    const auto commit = read_commit(repository.objects(),object_id.value());
+    const auto commit = read_commit(repository.objects(), object_id.value());
     if (!commit.has_value()) {
         return std::nullopt;
     }
@@ -136,4 +138,72 @@ std::optional<std::vector<hyper::IndexChange>> hyper::read_index_change_from_HEA
     }
     auto& snapshot_entries = snapshot_entries_opt.value();
     return difference(index_entries, snapshot_entries);
+}
+
+std::optional<std::vector<std::filesystem::path>> hyper::read_untracked_files(const Repository& repository) {
+    const auto index_path = repository.metadata_dir / IndexFileName;
+    std::error_code ec;
+    const bool exists = std::filesystem::exists(index_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    std::vector<CacheEntry> index_entries;
+    if (exists) {
+        auto index = repository.index().read();
+        if (!index.has_value()) {
+            return std::nullopt;
+        }
+        index_entries = std::move(index.value().entries);
+    }
+    if (!std::filesystem::exists(repository.work_tree, ec) || ec) {
+        return std::nullopt;
+    }
+    if (!std::filesystem::is_directory(repository.work_tree, ec) || ec) {
+        return std::nullopt;
+    }
+    std::filesystem::recursive_directory_iterator iterator(repository.work_tree, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    std::vector<std::filesystem::path> untracked_paths;
+    const std::filesystem::recursive_directory_iterator end;
+    while (iterator != end) {
+        const auto entry_path = iterator->path();
+        const auto entry_status = iterator->symlink_status(ec);
+        if (ec) {
+            return std::nullopt;
+        }
+        if (std::filesystem::is_symlink(entry_status)) {
+            iterator.increment(ec);
+            if (ec) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (std::filesystem::is_directory(entry_status) &&
+            entry_path == repository.metadata_dir) {
+            iterator.disable_recursion_pending();
+            iterator.increment(ec);
+            if (ec) {
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (std::filesystem::is_regular_file(entry_status)) {
+            const auto file_path = repository.to_repo_path(repository.work_tree, entry_path);
+            if (!file_path.has_value()) {
+                return std::nullopt;
+            }
+            if (const auto tracked = std::ranges::lower_bound(index_entries, *file_path, {}, &CacheEntry::path);
+                tracked == index_entries.end() || tracked->path != file_path.value()) {
+                untracked_paths.emplace_back(file_path.value());
+            }
+        }
+        iterator.increment(ec);
+        if (ec) {
+            return std::nullopt;
+        }
+    }
+    std::ranges::sort(untracked_paths);
+    return untracked_paths;
 }

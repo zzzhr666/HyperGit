@@ -31,4 +31,6 @@ namespace hyper {
     };
 
     std::optional<std::vector<IndexChange>>read_index_change_from_HEAD(const Repository& repository);
+
+    std::optional<std::vector<std::filesystem::path>>read_untracked_files(const Repository& repository);
 }

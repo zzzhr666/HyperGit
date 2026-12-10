@@ -230,13 +230,22 @@ namespace {
             std::cerr << std::format("failed to read work tree changes\n");
             return 1;
         }
+        auto untracked_files = hyper::read_untracked_files(repository.value());
+        if (!untracked_files.has_value()) {
+            std::cerr << std::format("failed to read untracked files\n");
+            return 1;
+        }
+
         const bool worktree_empty = worktree_changes_opt.value().empty();
         const bool index_changes_empty = index_changes.value().empty();
-        if (worktree_empty && index_changes_empty) {
+        const bool untracked_files_empty = untracked_files.value().empty();
+        bool has_printed_section = false;
+        if (worktree_empty && index_changes_empty && untracked_files_empty) {
             std::cout << std::format("working tree clean\n");
             return 0;
         }
         if (!index_changes_empty) {
+            has_printed_section = true;
             std::cout << std::format("Changes staged for commit:\n");
             for (const auto& [path,kind] : index_changes.value()) {
                 switch (kind) {
@@ -257,10 +266,11 @@ namespace {
         }
 
 
-        if (!worktree_empty && !index_changes_empty) {
+        if (has_printed_section) {
             std::cout << '\n';
         }
         if (!worktree_empty) {
+            has_printed_section = true;
             std::cout << std::format("Changes not staged for commit:\n");
             for (const auto& [path,kind] : worktree_changes_opt.value()) {
                 switch (kind) {
@@ -274,6 +284,16 @@ namespace {
                     std::cerr << std::format("unknown change kind: {}\n", path.string());
                     return 1;
                 }
+            }
+        }
+        if (has_printed_section) {
+            std::cout << '\n';
+        }
+        if (!untracked_files_empty) {
+            has_printed_section = true;
+            std::cout << std::format("Untracked files:\n");
+            for (const auto& path : untracked_files.value()) {
+                std::cout << std::format("{}\n", path.string());
             }
         }
         return 0;

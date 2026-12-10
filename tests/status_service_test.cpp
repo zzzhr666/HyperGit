@@ -298,3 +298,86 @@ TEST(StatusServiceTest, ReportsHeadEntriesDeletedWhenIndexDoesNotExist) {
     EXPECT_EQ(changes->front().path, "README.md");
     EXPECT_EQ(changes->front().kind, hyper::IndexChangeKind::Deleted);
 }
+
+TEST(StatusServiceTest, FindsUntrackedRegularFilesRecursivelyInPathOrder) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    ASSERT_TRUE(std::filesystem::create_directories(
+        repository.work_tree / "docs" / "reference"
+    ));
+    write_file(repository.work_tree / "z.txt", std::array{std::byte{'z'}});
+    write_file(repository.work_tree / "a.txt", std::array{std::byte{'a'}});
+    write_file(
+        repository.work_tree / "docs" / "guide.txt",
+        std::array{std::byte{'g'}}
+    );
+    write_file(
+        repository.work_tree / "docs" / "reference" / "api.txt",
+        std::array{std::byte{'r'}}
+    );
+
+    const auto files = hyper::read_untracked_files(repository);
+
+    ASSERT_TRUE(files.has_value());
+    EXPECT_EQ(
+        *files,
+        std::vector<std::filesystem::path>({
+            "a.txt",
+            std::filesystem::path("docs") / "guide.txt",
+            std::filesystem::path("docs") / "reference" / "api.txt",
+            "z.txt",
+        })
+    );
+}
+
+TEST(StatusServiceTest, ExcludesTrackedFilesAndRepositoryMetadata) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    write_file(
+        repository.work_tree / "tracked.txt",
+        std::array{std::byte{'t'}}
+    );
+    stage_file(repository, "tracked.txt");
+    write_file(
+        repository.work_tree / "untracked.txt",
+        std::array{std::byte{'u'}}
+    );
+    write_file(
+        repository.metadata_dir / "private-note",
+        std::array{std::byte{'m'}}
+    );
+
+    const auto files = hyper::read_untracked_files(repository);
+
+    ASSERT_TRUE(files.has_value());
+    EXPECT_EQ(*files, std::vector<std::filesystem::path>({"untracked.txt"}));
+}
+
+TEST(StatusServiceTest, ReturnsEmptyWhenEveryRegularFileIsTracked) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(
+        temporary_directory.path() / "repository"
+    );
+    ASSERT_TRUE(std::filesystem::create_directories(
+        repository.work_tree / "src"
+    ));
+    write_file(
+        repository.work_tree / "README.md",
+        std::array{std::byte{'r'}}
+    );
+    write_file(
+        repository.work_tree / "src" / "main.cpp",
+        std::array{std::byte{'m'}}
+    );
+    stage_file(repository, "README.md");
+    stage_file(repository, std::filesystem::path("src") / "main.cpp");
+
+    const auto files = hyper::read_untracked_files(repository);
+
+    ASSERT_TRUE(files.has_value());
+    EXPECT_TRUE(files->empty());
+}

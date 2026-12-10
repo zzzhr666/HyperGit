@@ -521,6 +521,37 @@ TEST(CommandTest, StatusPrintsCleanMessageForCleanWorkTree) {
     EXPECT_EQ(testing::internal::GetCapturedStdout(), "working tree clean\n");
 }
 
+TEST(CommandTest, StatusPrintsUntrackedFilesForOtherwiseCleanWorkTree) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    ASSERT_TRUE(std::filesystem::create_directories(repository_path / "docs"));
+    write_file(
+        repository_path / "z-untracked.txt",
+        std::array{std::byte{'z'}}
+    );
+    write_file(
+        repository_path / "a-untracked.txt",
+        std::array{std::byte{'a'}}
+    );
+    write_file(
+        repository_path / "docs" / "guide.txt",
+        std::array{std::byte{'g'}}
+    );
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    const std::span<const std::string_view> args;
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(hyper::command::dispatch("status", args), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStdout(),
+        "Untracked files:\n"
+        "a-untracked.txt\n"
+        "docs/guide.txt\n"
+        "z-untracked.txt\n"
+    );
+}
+
 TEST(CommandTest, StatusPrintsStagedAndUnstagedChangesInPathOrder) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";
@@ -536,6 +567,14 @@ TEST(CommandTest, StatusPrintsStagedAndUnstagedChangesInPathOrder) {
     ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
     ASSERT_TRUE(std::filesystem::remove(repository_path / "deleted.txt"));
     write_file(repository_path / "modified.txt", std::array{std::byte{'x'}});
+    write_file(
+        repository_path / "z-untracked.txt",
+        std::array{std::byte{'z'}}
+    );
+    write_file(
+        repository_path / "a-untracked.txt",
+        std::array{std::byte{'a'}}
+    );
 
     const std::span<const std::string_view> status_args;
     testing::internal::CaptureStdout();
@@ -549,6 +588,10 @@ TEST(CommandTest, StatusPrintsStagedAndUnstagedChangesInPathOrder) {
         "Changes not staged for commit:\n"
         "deleted: deleted.txt\n"
         "modified: modified.txt\n"
+        "\n"
+        "Untracked files:\n"
+        "a-untracked.txt\n"
+        "z-untracked.txt\n"
     );
 }
 
