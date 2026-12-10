@@ -13,7 +13,7 @@ namespace hyper {
 
         std::optional<CacheEntry> stage_file(const std::filesystem::path& working_directory, const std::filesystem::path& input_path) const;
 
-        bool update(std::span<const CacheEntry> new_entries) const;
+        bool update(std::span<const CacheEntry> upserts,std::span<const std::filesystem::path> removals ={} ) const;
 
         std::optional<CacheIndex> read() const;
 

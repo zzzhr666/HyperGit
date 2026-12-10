@@ -142,6 +142,61 @@ TEST(IndexUpdateTest, ReplacesExistingEntryWithSamePath) {
     EXPECT_EQ(index->entries.front().obj_id, replacement.obj_id);
 }
 
+TEST(IndexUpdateTest, RemovesEntriesAndPreservesPathOrder) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(
+        temporary_directory.path() / "repository"
+    );
+    ASSERT_TRUE(repository.index().update(std::array{
+        make_entry("a.txt", std::byte{0x01}),
+        make_entry("b.txt", std::byte{0x02}),
+        make_entry("c.txt", std::byte{0x03}),
+    }));
+
+    const std::array<std::filesystem::path, 1> removals = {"b.txt"};
+    const std::span<const hyper::CacheEntry> no_upserts;
+    ASSERT_TRUE(repository.index().update(no_upserts, removals));
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 2U);
+    EXPECT_EQ(index->entries[0].path, "a.txt");
+    EXPECT_EQ(index->entries[1].path, "c.txt");
+}
+
+TEST(IndexUpdateTest, AppliesUpsertsAndRemovalsInOneUpdate) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(
+        temporary_directory.path() / "repository"
+    );
+    const auto old_entry = make_entry("old.txt", std::byte{0x01});
+    ASSERT_TRUE(repository.index().update(std::array{old_entry}));
+
+    const auto new_entry = make_entry("new.txt", std::byte{0x02});
+    const std::array<std::filesystem::path, 1> removals = {"old.txt"};
+    ASSERT_TRUE(repository.index().update(std::array{new_entry}, removals));
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    EXPECT_EQ(index->entries.front().path, "new.txt");
+    EXPECT_EQ(index->entries.front().obj_id, new_entry.obj_id);
+}
+
+TEST(IndexUpdateTest, RemovingFromMissingIndexDoesNotCreateIndex) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(
+        temporary_directory.path() / "repository"
+    );
+    const std::array<std::filesystem::path, 1> removals = {
+        "missing.txt",
+    };
+    const std::span<const hyper::CacheEntry> no_upserts;
+
+    EXPECT_TRUE(repository.index().update(no_upserts, removals));
+    EXPECT_FALSE(std::filesystem::exists(index_path(repository)));
+}
+
 TEST(IndexUpdateTest, DoesNotOverwriteUnreadableExistingIndex) {
     TemporaryDirectory temporary_directory;
     const auto repository = initialize_repository(

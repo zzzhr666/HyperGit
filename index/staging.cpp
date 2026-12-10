@@ -79,8 +79,8 @@ std::optional<hyper::CacheEntry> hyper::Index::stage_file(const std::filesystem:
     };
 }
 
-bool hyper::Index::update(const std::span<const CacheEntry> new_entries) const {
-    if (new_entries.empty()) {
+bool hyper::Index::update(const std::span<const CacheEntry> upserts,std::span<const std::filesystem::path> removals) const {
+    if (upserts.empty()&&removals.empty()) {
         return true;
     }
     const auto index_path = metadata_dir_ / IndexFileName;
@@ -88,6 +88,9 @@ bool hyper::Index::update(const std::span<const CacheEntry> new_entries) const {
     if (std::error_code ec; !std::filesystem::exists(index_path, ec)) {
         if (ec) {
             return false;
+        }
+        if (upserts.empty()) {
+            return true;
         }
         index.header.signature = FormatSignature;
         index.header.version = CurVersion;
@@ -100,10 +103,17 @@ bool hyper::Index::update(const std::span<const CacheEntry> new_entries) const {
             return false;
         }
         index = std::move(index_opt.value());
+        for (auto& removal : removals) {
+            auto it = std::ranges::lower_bound(index.entries,removal,{},&CacheEntry::path);
+            if (it == index.entries.end() || it->path != removal) {
+                continue;
+            }
+            index.entries.erase(it);
+        }
     }
 
 
-    for (const auto& entry : new_entries) {
+    for (const auto& entry : upserts) {
         if (auto pos = std::ranges::lower_bound(index.entries, entry.path, {}, &CacheEntry::path); pos != index.entries.end() && pos->path == entry.path) {
             *pos = entry;
         } else {

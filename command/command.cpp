@@ -92,17 +92,37 @@ namespace {
         }
         const auto& repository = repository_opt.value();
 
-        std::vector<hyper::CacheEntry> entries;
-        entries.reserve(args.size());
+        std::vector<hyper::CacheEntry> upserts;
+        std::vector<std::filesystem::path> removals;
+        upserts.reserve(args.size());
         for (const std::filesystem::path file : args) {
-            auto entry_opt = repository.index().stage_file(current_path, file);
-            if (!entry_opt.has_value()) {
+            if (auto entry_opt = repository.index().stage_file(current_path, file); entry_opt.has_value()) {
+                upserts.emplace_back(entry_opt.value());
+                continue;
+            }
+
+            const auto status = std::filesystem::symlink_status(current_path / file, ec);
+            if (ec && ec != std::errc::no_such_file_or_directory) {
+                std::cerr << std::format("failed to inspect path: {}\n", file.string());
+                return 1;
+            }
+            if (!ec && status.type() != std::filesystem::file_type::not_found) {
                 std::cerr << std::format("failed to stage file: {}\n", file.string());
                 return 1;
             }
-            entries.emplace_back(entry_opt.value());
+
+            const auto rel_path = repository.to_repo_path(current_path, file);
+            if (!rel_path.has_value()) {
+                std::cerr << std::format("failed to transform repository path: {}\n", file.string());
+                return 1;
+            }
+            if (!rel_path->empty() && *rel_path->begin() == hyper::RepositoryDirectoryName) {
+                std::cerr << std::format("failed to stage file: {}\n", file.string());
+                return 1;
+            }
+            removals.emplace_back(rel_path.value());
         }
-        return repository.index().update(entries) ? 0 : 1;
+        return repository.index().update(upserts, removals) ? 0 : 1;
     }
 
     int run_write_tree(const std::span<const std::string_view> args) {

@@ -304,6 +304,7 @@ TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAnyPathFails) {
     ASSERT_TRUE(hyper::init_repository(repository_path));
     write_file(repository_path / "already-staged.txt", std::array{std::byte{'a'}});
     write_file(repository_path / "new-file.txt", std::array{std::byte{'b'}});
+    ASSERT_TRUE(std::filesystem::create_directory(repository_path / "directory"));
 
     CurrentDirectoryGuard current_directory_guard(repository_path);
     constexpr std::array<std::string_view, 1> initial_args = {
@@ -313,7 +314,7 @@ TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAnyPathFails) {
 
     constexpr std::array<std::string_view, 2> failing_args = {
         "new-file.txt",
-        "missing.txt",
+        "directory",
     };
     EXPECT_NE(hyper::command::dispatch("add", failing_args), 0);
 
@@ -321,6 +322,90 @@ TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAnyPathFails) {
     ASSERT_TRUE(index.has_value());
     ASSERT_EQ(index->entries.size(), 1U);
     EXPECT_EQ(index->entries.front().path, "already-staged.txt");
+}
+
+TEST(CommandTest, AddRemovesDeletedPathFromIndex) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_file(repository_path / "deleted.txt", std::array{std::byte{'d'}});
+    write_file(repository_path / "kept.txt", std::array{std::byte{'k'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 2> initial_args = {
+        "deleted.txt",
+        "kept.txt",
+    };
+    ASSERT_EQ(hyper::command::dispatch("add", initial_args), 0);
+    ASSERT_TRUE(std::filesystem::remove(repository_path / "deleted.txt"));
+
+    constexpr std::array<std::string_view, 1> deleted_path = {
+        "deleted.txt",
+    };
+    ASSERT_EQ(hyper::command::dispatch("add", deleted_path), 0);
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    EXPECT_EQ(index->entries.front().path, "kept.txt");
+}
+
+TEST(CommandTest, AddTreatsMissingUntrackedPathAsSuccessfulNoOp) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> missing_path = {
+        "never-tracked.txt",
+    };
+    EXPECT_EQ(hyper::command::dispatch("add", missing_path), 0);
+    EXPECT_FALSE(std::filesystem::exists(index_path(repository_path)));
+}
+
+TEST(CommandTest, AddRejectsMissingPathInsideRepositoryMetadata) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_file(repository_path / "tracked.txt", std::array{std::byte{'t'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> initial_args = {"tracked.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", initial_args), 0);
+
+    constexpr std::array<std::string_view, 1> metadata_path = {
+        ".hypergit/missing.txt",
+    };
+    EXPECT_NE(hyper::command::dispatch("add", metadata_path), 0);
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    EXPECT_EQ(index->entries.front().path, "tracked.txt");
+}
+
+TEST(CommandTest, AddPublishesFileAndDeletionInOneIndexUpdate) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_file(repository_path / "old.txt", std::array{std::byte{'o'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> initial_args = {"old.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", initial_args), 0);
+    ASSERT_TRUE(std::filesystem::remove(repository_path / "old.txt"));
+    write_file(repository_path / "new.txt", std::array{std::byte{'n'}});
+
+    constexpr std::array<std::string_view, 2> changed_args = {
+        "new.txt",
+        "old.txt",
+    };
+    ASSERT_EQ(hyper::command::dispatch("add", changed_args), 0);
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    EXPECT_EQ(index->entries.front().path, "new.txt");
 }
 
 TEST(CommandTest, WriteTreeWritesIndexSnapshotAndPrintsOnlyRootObjectId) {
