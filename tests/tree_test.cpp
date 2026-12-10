@@ -102,15 +102,10 @@ void append_ascii(
     }
 }
 
-std::vector<std::byte> encoded_tree_bytes(
+std::vector<std::byte> encoded_tree_object(
     const std::vector<std::byte>& payload
 ) {
-    std::vector<std::byte> result;
-    append_ascii(result, "tree ");
-    append_ascii(result, std::to_string(payload.size()));
-    result.push_back(std::byte{0});
-    result.insert(result.end(), payload.begin(), payload.end());
-    return result;
+    return hyper::encode_object(hyper::ObjectType::Tree, payload);
 }
 
 void append_tree_entry(
@@ -139,15 +134,7 @@ TEST(TreeTest, EncodesEmptyTree) {
     const auto encoded = hyper::encode_tree(tree);
 
     ASSERT_TRUE(encoded.has_value());
-    const auto expected = std::vector<std::byte>{
-        std::byte{'t'},
-        std::byte{'r'},
-        std::byte{'e'},
-        std::byte{'e'},
-        std::byte{' '},
-        std::byte{'0'},
-        std::byte{0},
-    };
+    const std::vector<std::byte> expected;
     EXPECT_EQ(*encoded, expected);
 }
 
@@ -176,7 +163,7 @@ TEST(TreeTest, EncodesRegularBlobEntryUsingRawObjectIdBytes) {
         object_id_bytes.begin(),
         object_id_bytes.end()
     );
-    EXPECT_EQ(*encoded, encoded_tree_bytes(payload));
+    EXPECT_EQ(*encoded, payload);
 }
 
 TEST(TreeTest, EncodesExecutableBlobAndDirectoryEntries) {
@@ -206,7 +193,7 @@ TEST(TreeTest, EncodesExecutableBlobAndDirectoryEntries) {
     payload.push_back(std::byte{0});
     const auto src_id = tree.entries()[1].object_id.data();
     payload.insert(payload.end(), src_id.begin(), src_id.end());
-    EXPECT_EQ(*encoded, encoded_tree_bytes(payload));
+    EXPECT_EQ(*encoded, payload);
 }
 
 TEST(TreeTest, InsertMaintainsCanonicalGitTreeOrder) {
@@ -350,18 +337,6 @@ TEST(TreeTest, DecodeRejectsMalformedAndNonCanonicalRepresentations) {
         "cccccccccccccccccccccccccccccccc"
     );
 
-    const std::vector<std::byte> non_canonical_empty{
-        std::byte{'t'},
-        std::byte{'r'},
-        std::byte{'e'},
-        std::byte{'e'},
-        std::byte{' '},
-        std::byte{'0'},
-        std::byte{'0'},
-        std::byte{0},
-    };
-    EXPECT_FALSE(hyper::decode_tree(non_canonical_empty).has_value());
-
     std::vector<std::byte> non_canonical_mode_payload;
     append_tree_entry(
         non_canonical_mode_payload,
@@ -369,9 +344,7 @@ TEST(TreeTest, DecodeRejectsMalformedAndNonCanonicalRepresentations) {
         "file.txt",
         object_id
     );
-    EXPECT_FALSE(hyper::decode_tree(
-        encoded_tree_bytes(non_canonical_mode_payload)
-    ).has_value());
+    EXPECT_FALSE(hyper::decode_tree(non_canonical_mode_payload).has_value());
 
     std::vector<std::byte> truncated_object_id_payload;
     append_ascii(truncated_object_id_payload, "100644 file.txt");
@@ -382,9 +355,7 @@ TEST(TreeTest, DecodeRejectsMalformedAndNonCanonicalRepresentations) {
         object_id_bytes.begin(),
         object_id_bytes.end() - 1
     );
-    EXPECT_FALSE(hyper::decode_tree(
-        encoded_tree_bytes(truncated_object_id_payload)
-    ).has_value());
+    EXPECT_FALSE(hyper::decode_tree(truncated_object_id_payload).has_value());
 }
 
 TEST(TreeTest, DecodeNormalizesUnorderedEntriesThroughTreeInsertion) {
@@ -396,7 +367,7 @@ TEST(TreeTest, DecodeNormalizesUnorderedEntriesThroughTreeInsertion) {
     append_tree_entry(payload, "100644", "z.txt", object_id);
     append_tree_entry(payload, "100644", "a.txt", object_id);
 
-    const auto decoded = hyper::decode_tree(encoded_tree_bytes(payload));
+    const auto decoded = hyper::decode_tree(payload);
 
     ASSERT_TRUE(decoded.has_value());
     ASSERT_EQ(decoded->entries().size(), 2U);
@@ -415,7 +386,10 @@ TEST(TreeTest, WritesAndReadsEmptyTreeThroughObjectStore) {
     const auto stored_object = object_store.read(*object_id);
     ASSERT_TRUE(stored_object.has_value());
     ASSERT_TRUE(hyper::encode_tree(tree).has_value());
-    EXPECT_EQ(*stored_object, *hyper::encode_tree(tree));
+    EXPECT_EQ(
+        *stored_object,
+        encoded_tree_object(*hyper::encode_tree(tree))
+    );
 
     const auto read_tree = hyper::read_tree(object_store, *object_id);
     ASSERT_TRUE(read_tree.has_value());

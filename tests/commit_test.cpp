@@ -79,26 +79,9 @@ hyper::Commit make_commit() {
     };
 }
 
-void append_ascii(
-    std::vector<std::byte>& destination,
-    const std::string_view text
-) {
-    for (const auto character : text) {
-        destination.push_back(static_cast<std::byte>(
-            static_cast<unsigned char>(character)
-        ));
-    }
-}
-
-std::vector<std::byte> encoded_commit_bytes(
-    const std::string_view payload
-) {
-    std::vector<std::byte> result;
-    append_ascii(result, "commit ");
-    append_ascii(result, std::to_string(payload.size()));
-    result.push_back(std::byte{0});
-    append_ascii(result, payload);
-    return result;
+std::vector<std::byte> bytes_of(const std::string_view text) {
+    const auto* begin = reinterpret_cast<const std::byte*>(text.data());
+    return {begin, begin + text.size()};
 }
 
 void expect_same_signature(
@@ -119,14 +102,14 @@ TEST(CommitTest, EncodesInitialCommitUsingCanonicalPayloadFormat) {
     const auto encoded = hyper::encode_commit(commit);
 
     ASSERT_TRUE(encoded.has_value());
-    const auto expected_payload =
+    const std::string_view expected_payload =
         "tree 00112233445566778899aabbccddeeff"
         "0123456789abcdef0123456789abcdef\n"
         "author Ada Lovelace <ada@example.com> 1700000000 +0800\n"
         "committer Grace Hopper <grace@example.com> 1700000001 -0530\n"
         "\n"
         "Initial snapshot\n";
-    EXPECT_EQ(*encoded, encoded_commit_bytes(expected_payload));
+    EXPECT_EQ(*encoded, bytes_of(expected_payload));
 }
 
 TEST(CommitTest, EncodesParentsInSuppliedOrder) {
@@ -144,7 +127,7 @@ TEST(CommitTest, EncodesParentsInSuppliedOrder) {
     const auto encoded = hyper::encode_commit(commit);
 
     ASSERT_TRUE(encoded.has_value());
-    const auto expected_payload =
+    const std::string_view expected_payload =
         "tree 00112233445566778899aabbccddeeff"
         "0123456789abcdef0123456789abcdef\n"
         "parent 11111111111111111111111111111111"
@@ -155,7 +138,7 @@ TEST(CommitTest, EncodesParentsInSuppliedOrder) {
         "committer Grace Hopper <grace@example.com> 1700000001 -0530\n"
         "\n"
         "Initial snapshot\n";
-    EXPECT_EQ(*encoded, encoded_commit_bytes(expected_payload));
+    EXPECT_EQ(*encoded, bytes_of(expected_payload));
 }
 
 TEST(CommitTest, DecodesCommitWithoutChangingFields) {
@@ -235,39 +218,15 @@ TEST(CommitTest, RejectsInvalidSignaturesAndTimeZones) {
 }
 
 TEST(CommitTest, RejectsMalformedAndNonCanonicalEncodedCommit) {
-    const std::vector<std::byte> non_canonical_size{
-        std::byte{'c'},
-        std::byte{'o'},
-        std::byte{'m'},
-        std::byte{'m'},
-        std::byte{'i'},
-        std::byte{'t'},
-        std::byte{' '},
-        std::byte{'0'},
-        std::byte{'0'},
-        std::byte{0},
-    };
-    EXPECT_FALSE(hyper::decode_commit(non_canonical_size).has_value());
-
-    const auto valid = make_commit();
-    const auto valid_encoded = hyper::encode_commit(valid);
-    ASSERT_TRUE(valid_encoded.has_value());
-
-    auto wrong_type = *valid_encoded;
-    wrong_type[0] = std::byte{'t'};
-    EXPECT_FALSE(hyper::decode_commit(wrong_type).has_value());
-
-    const auto malformed_payload =
+    const std::string_view malformed_payload =
         "tree not-an-object-id\n"
         "author Ada Lovelace <ada@example.com> 1700000000 +0800\n"
         "committer Grace Hopper <grace@example.com> 1700000001 -0530\n"
         "\n"
         "message";
-    EXPECT_FALSE(hyper::decode_commit(
-        encoded_commit_bytes(malformed_payload)
-    ).has_value());
+    EXPECT_FALSE(hyper::decode_commit(bytes_of(malformed_payload)).has_value());
 
-    const auto non_canonical_timestamp_payload =
+    const std::string_view non_canonical_timestamp_payload =
         "tree 00112233445566778899aabbccddeeff"
         "0123456789abcdef0123456789abcdef\n"
         "author Ada Lovelace <ada@example.com> 01700000000 +0800\n"
@@ -275,7 +234,7 @@ TEST(CommitTest, RejectsMalformedAndNonCanonicalEncodedCommit) {
         "\n"
         "message";
     EXPECT_FALSE(hyper::decode_commit(
-        encoded_commit_bytes(non_canonical_timestamp_payload)
+        bytes_of(non_canonical_timestamp_payload)
     ).has_value());
 }
 

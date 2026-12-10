@@ -43,16 +43,6 @@ std::vector<std::byte> bytes_of(const std::string_view value) {
     return {begin, begin + value.size()};
 }
 
-std::vector<std::byte> expected_blob(
-    const std::string_view header,
-    const std::vector<std::byte>& content
-) {
-    auto result = bytes_of(header);
-    result.insert(result.end(), std::byte{'\0'});
-    result.insert(result.end(), content.begin(), content.end());
-    return result;
-}
-
 void write_file(
     const std::filesystem::path& path,
     const std::span<const std::byte> content
@@ -69,60 +59,6 @@ void write_file(
 }
 
 } // namespace
-
-TEST(BlobTest, EncodesEmptyBlob) {
-    const std::vector<std::byte> content;
-
-    const auto actual = hyper::encode_blob(content);
-    const auto expected = expected_blob("blob 0", content);
-
-    EXPECT_EQ(actual, expected);
-}
-
-TEST(BlobTest, EncodesTextBlob) {
-    const auto content = bytes_of("hello");
-
-    const auto actual = hyper::encode_blob(content);
-    const auto expected = expected_blob("blob 5", content);
-
-    EXPECT_EQ(actual, expected);
-}
-
-TEST(BlobTest, EncodesBinaryContentIncludingNullBytes) {
-    const std::array content{
-        std::byte{0x00},
-        std::byte{0x01},
-        std::byte{0x00},
-        std::byte{0xFF}
-    };
-
-    const auto actual = hyper::encode_blob(content);
-    const std::vector expected{
-        std::byte{'b'}, std::byte{'l'}, std::byte{'o'}, std::byte{'b'},
-        std::byte{' '}, std::byte{'4'}, std::byte{'\0'},
-        std::byte{0x00}, std::byte{0x01}, std::byte{0x00}, std::byte{0xFF}
-    };
-
-    EXPECT_EQ(actual, expected);
-}
-
-TEST(BlobTest, CountsUtf8ContentByBytes) {
-    const auto content = bytes_of("你好");
-
-    const auto actual = hyper::encode_blob(content);
-    const auto expected = expected_blob("blob 6", content);
-
-    EXPECT_EQ(actual, expected);
-}
-
-TEST(BlobTest, EncodesTwoDigitContentLength) {
-    const auto content = bytes_of("0123456789");
-
-    const auto actual = hyper::encode_blob(content);
-    const auto expected = expected_blob("blob 10", content);
-
-    EXPECT_EQ(actual, expected);
-}
 
 TEST(BlobTest, CalculatesObjectIdForEmptyBlob) {
     const std::vector<std::byte> content;
@@ -202,12 +138,18 @@ TEST(BlobTest, WritesEncodedBlobToObjectStore) {
 
     ASSERT_TRUE(written_id.has_value());
     ASSERT_TRUE(expected_id.has_value());
-    EXPECT_EQ(*written_id, *expected_id);
+    EXPECT_EQ(written_id.value(), expected_id.value());
 
-    const auto stored_object = object_store.read(*written_id);
+    const auto stored_object = object_store.read(written_id.value());
 
     ASSERT_TRUE(stored_object.has_value());
-    EXPECT_EQ(*stored_object, hyper::encode_blob(content));
+    EXPECT_EQ(
+        stored_object.value(),
+        hyper::encode_object(
+            hyper::ObjectType::Blob,
+            content
+        )
+    );
 }
 
 TEST(BlobTest, WritesBinaryBlobToObjectStore) {
@@ -223,10 +165,16 @@ TEST(BlobTest, WritesBinaryBlobToObjectStore) {
     const auto written_id = hyper::write_blob(object_store, content);
 
     ASSERT_TRUE(written_id.has_value());
-    const auto stored_object = object_store.read(*written_id);
+    const auto stored_object = object_store.read(written_id.value());
 
     ASSERT_TRUE(stored_object.has_value());
-    EXPECT_EQ(*stored_object, hyper::encode_blob(content));
+    EXPECT_EQ(
+        stored_object.value(),
+        hyper::encode_object(
+            hyper::ObjectType::Blob,
+            content
+        )
+    );
 }
 
 TEST(BlobTest, ReadsTextBlobFromObjectStore) {
@@ -237,10 +185,10 @@ TEST(BlobTest, ReadsTextBlobFromObjectStore) {
     const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
 
     ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(*actual, content);
+    EXPECT_EQ(actual.value(), content);
 }
 
 TEST(BlobTest, ReadsEmptyBlobFromObjectStore) {
@@ -251,10 +199,10 @@ TEST(BlobTest, ReadsEmptyBlobFromObjectStore) {
     const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
 
     ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(*actual, content);
+    EXPECT_EQ(actual.value(), content);
 }
 
 TEST(BlobTest, ReadsBinaryBlobFromObjectStore) {
@@ -270,10 +218,13 @@ TEST(BlobTest, ReadsBinaryBlobFromObjectStore) {
     const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
 
     ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
+    EXPECT_EQ(
+        actual.value(),
+        std::vector<std::byte>(content.begin(), content.end())
+    );
 }
 
 TEST(BlobTest, ReadingMissingBlobFails) {
@@ -283,7 +234,7 @@ TEST(BlobTest, ReadingMissingBlobFails) {
 
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
 
     EXPECT_FALSE(actual.has_value());
 }
@@ -296,7 +247,7 @@ TEST(BlobTest, RejectsObjectWithInvalidBlobEncoding) {
     const auto object_id = object_store.write(invalid_blob);
     ASSERT_TRUE(object_id.has_value());
 
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
 
     EXPECT_FALSE(actual.has_value());
 }
@@ -311,9 +262,9 @@ TEST(BlobTest, WritesEmptyFileAsBlob) {
     const auto object_id = hyper::write_blob_from_file(object_store, file_path);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
     ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(*actual, content);
+    EXPECT_EQ(actual.value(), content);
 }
 
 TEST(BlobTest, WritesTextFileAsBlob) {
@@ -328,7 +279,7 @@ TEST(BlobTest, WritesTextFileAsBlob) {
 
     ASSERT_TRUE(object_id.has_value());
     ASSERT_TRUE(expected_id.has_value());
-    EXPECT_EQ(*object_id, *expected_id);
+    EXPECT_EQ(object_id.value(), expected_id.value());
 }
 
 TEST(BlobTest, WritesBinaryFileAsBlob) {
@@ -346,9 +297,12 @@ TEST(BlobTest, WritesBinaryFileAsBlob) {
     const auto object_id = hyper::write_blob_from_file(object_store, file_path);
 
     ASSERT_TRUE(object_id.has_value());
-    const auto actual = hyper::read_blob(object_store, *object_id);
+    const auto actual = hyper::read_blob(object_store, object_id.value());
     ASSERT_TRUE(actual.has_value());
-    EXPECT_EQ(*actual, std::vector<std::byte>(content.begin(), content.end()));
+    EXPECT_EQ(
+        actual.value(),
+        std::vector<std::byte>(content.begin(), content.end())
+    );
 }
 
 TEST(BlobTest, CalculatesObjectIdFromEmptyFile) {
@@ -362,7 +316,7 @@ TEST(BlobTest, CalculatesObjectIdFromEmptyFile) {
 
     ASSERT_TRUE(object_id.has_value());
     ASSERT_TRUE(expected_id.has_value());
-    EXPECT_EQ(*object_id, *expected_id);
+    EXPECT_EQ(object_id.value(), expected_id.value());
 }
 
 TEST(BlobTest, CalculatesObjectIdFromBinaryFile) {
@@ -381,7 +335,7 @@ TEST(BlobTest, CalculatesObjectIdFromBinaryFile) {
 
     ASSERT_TRUE(object_id.has_value());
     ASSERT_TRUE(expected_id.has_value());
-    EXPECT_EQ(*object_id, *expected_id);
+    EXPECT_EQ(object_id.value(), expected_id.value());
 }
 
 TEST(BlobTest, CalculatingObjectIdFromMissingFileOrDirectoryFails) {

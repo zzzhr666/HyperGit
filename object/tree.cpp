@@ -39,7 +39,7 @@ namespace {
     }
 
     bool encode_tree_entry(hyper::BinaryWriter& writer, const hyper::TreeEntry& entry) {
-        auto mode_opt = to_mode_text(entry.mode);
+        const auto mode_opt = to_mode_text(entry.mode);
         if (!mode_opt.has_value()) {
             return false;
         }
@@ -73,13 +73,8 @@ namespace {
         }
         const auto& valid_mode = mode.value();
         const auto canonical_mode_text = to_mode_text(valid_mode);
-        if (!canonical_mode_text.has_value() ||
-            mode_opt->size() != canonical_mode_text->size() ||
-            !std::equal(
-                mode_opt->begin(),
-                mode_opt->end(),
-                reinterpret_cast<const std::byte*>(canonical_mode_text->data())
-            )) {
+        if (!canonical_mode_text.has_value() || mode_opt->size() != canonical_mode_text->size() ||
+            !std::equal(mode_opt->begin(), mode_opt->end(), reinterpret_cast<const std::byte*>(canonical_mode_text->data()))) {
             return std::nullopt;
         }
         const auto name_opt = reader.read_until(std::byte{'\0'});
@@ -104,8 +99,7 @@ namespace {
     }
 
 
-    constexpr std::strong_ordering compare_base_name(const hyper::TreeEntry& lhs,
-                                                     const hyper::TreeEntry& rhs) noexcept {
+    constexpr std::strong_ordering compare_base_name(const hyper::TreeEntry& lhs, const hyper::TreeEntry& rhs) noexcept {
         const std::size_t common_len = std::min(lhs.name.size(), rhs.name.size());
 
         // 比较前缀
@@ -140,21 +134,7 @@ namespace {
     }
 
 
-    std::optional<hyper::Tree> build_tree(hyper::BinaryReader& reader) {
-        hyper::Tree tree;
-        while (!reader.empty()) {
-            auto entry = parse_entry(reader);
-            if (!entry.has_value()) {
-                return std::nullopt;
-            }
-            if (!tree.insert(entry.value())) {
-                return std::nullopt;
-            }
-        }
-        return tree;
-    }
-
-    std::optional<hyper::TreeEntryMode> mapping_file_mode_to_entry_mode(hyper::FileMode mode) noexcept {
+    std::optional<hyper::TreeEntryMode> mapping_file_mode_to_entry_mode(const hyper::FileMode mode) noexcept {
         switch (mode) {
         case hyper::FileMode::Executable:
             return hyper::TreeEntryMode::ExecutableBlob;
@@ -262,56 +242,20 @@ std::optional<std::vector<std::byte>> hyper::encode_tree(const Tree& tree) {
         }
     }
 
-    const auto payload_size = std::to_string(payload_writer.size());
-    BinaryWriter result_writer;
-    result_writer.write_bytes(TreeHead);
-    result_writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(payload_size.data()), payload_size.size(),});
-    result_writer.write_bytes(std::array{std::byte{'\0'}});
-    result_writer.write_bytes(payload_writer.bytes());
-
-    const auto result = result_writer.bytes();
+    const auto result = payload_writer.bytes();
     return std::vector<std::byte>{result.begin(), result.end()};
 }
 
-std::optional<hyper::Tree> hyper::decode_tree(std::span<const std::byte> encoded) {
-    BinaryReader reader{encoded};
-    const auto header = reader.read_bytes(TreeHead.size());
-    if (!header.has_value()) {
-        return std::nullopt;
-    }
-    for (std::size_t i = 0; i < TreeHead.size(); ++i) {
-        if (header.value()[i] != TreeHead[i]) {
+std::optional<hyper::Tree> hyper::decode_tree(std::span<const std::byte> payload) {
+    BinaryReader payload_reader{payload};
+    Tree tree;
+    while (!payload_reader.empty()) {
+        const auto entry = parse_entry(payload_reader);
+        if (!entry.has_value() || !tree.insert(entry.value())) {
             return std::nullopt;
         }
     }
-    const auto null_it = std::ranges::find(encoded, std::byte{'\0'});
-    if (null_it == encoded.end()) {
-        return std::nullopt;
-    }
-    const auto header_end = encoded.begin() + TreeHead.size();
-    const auto size_len = static_cast<std::size_t>(std::distance(header_end, null_it));
-    if (size_len == 0) {
-        return std::nullopt;
-    }
-    const auto first = reinterpret_cast<const char*>(std::to_address(header_end));
-    const auto last = first + size_len;
-    std::size_t expected{};
-    if (const auto [ptr,ec] = std::from_chars(first, last, expected); ec != std::errc() || ptr != last) {
-        return std::nullopt;
-    }
-    if (std::to_string(expected) != std::string_view(first, size_len)) {
-        return std::nullopt;
-    }
-    const auto payload_start = null_it + 1;
-    if (std::distance(payload_start, encoded.end()) != expected) {
-        return std::nullopt;
-    }
-
-    const auto payload_offset = static_cast<std::size_t>(
-        std::distance(encoded.begin(), payload_start)
-    );
-    BinaryReader payload_reader{encoded.subspan(payload_offset, expected)};
-    return build_tree(payload_reader);
+    return tree;
 }
 
 std::optional<hyper::ObjectId> hyper::write_tree(const ObjectStore& object_store, const Tree& tree) {
@@ -319,15 +263,19 @@ std::optional<hyper::ObjectId> hyper::write_tree(const ObjectStore& object_store
     if (!tree_opt.has_value()) {
         return std::nullopt;
     }
-    return object_store.write(tree_opt.value());
+    return object_store.write(encode_object(ObjectType::Tree, tree_opt.value()));
 }
 
 std::optional<hyper::Tree> hyper::read_tree(const ObjectStore& object_store, const ObjectId& object_id) {
-    auto obj_opt = object_store.read(object_id);
-    if (!obj_opt.has_value()) {
+    const auto encoded = object_store.read(object_id);
+    if (!encoded.has_value()) {
         return std::nullopt;
     }
-    return decode_tree(obj_opt.value());
+    const auto object = parse_object(encoded.value());
+    if (!object.has_value() || object.value().type != ObjectType::Tree) {
+        return std::nullopt;
+    }
+    return decode_tree(object.value().payload);
 }
 
 std::optional<hyper::ObjectId> hyper::write_tree_from_index(const ObjectStore& object_store, std::span<const CacheEntry> entries) {

@@ -134,6 +134,48 @@ TEST(BinaryWriterTest, WritingEmptyBytesDoesNotChangeBuffer) {
     EXPECT_EQ(bytes_of(writer), before);
 }
 
+TEST(BinaryWriterTest, WritesTextWithoutAddingLengthPrefix) {
+    hyper::BinaryWriter writer;
+
+    writer.write_text("Hi");
+
+    const std::vector expected{
+        std::byte{'H'},
+        std::byte{'i'}
+    };
+
+    EXPECT_EQ(bytes_of(writer), expected);
+}
+
+TEST(BinaryWriterTest, WritingEmptyTextDoesNotChangeBuffer) {
+    hyper::BinaryWriter writer;
+    writer.write_uint32(0x01020304);
+    const auto before = bytes_of(writer);
+
+    writer.write_text("");
+
+    EXPECT_EQ(bytes_of(writer), before);
+}
+
+TEST(BinaryWriterTest, AppendsTextAfterExistingBytes) {
+    hyper::BinaryWriter writer;
+
+    writer.write_uint32(0x01020304);
+    writer.write_text("abc");
+
+    const std::vector expected{
+        std::byte{0x01},
+        std::byte{0x02},
+        std::byte{0x03},
+        std::byte{0x04},
+        std::byte{'a'},
+        std::byte{'b'},
+        std::byte{'c'}
+    };
+
+    EXPECT_EQ(bytes_of(writer), expected);
+}
+
 TEST(BinaryWriterTest, WritesStringWithByteLengthPrefix) {
     hyper::BinaryWriter writer;
 

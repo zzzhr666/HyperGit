@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -8,15 +7,12 @@
 #include <vector>
 
 #include "object_id.hpp"
+#include "object/object.hpp"
 #include "index/cache.hpp"
 #include "storage/object_store.hpp"
 
 
 namespace hyper {
-    constexpr std::array TreeHead{
-        std::byte{'t'}, std::byte{'r'}, std::byte{'e'}, std::byte{'e'}, std::byte{' '},
-    };
-
     enum class TreeEntryMode : std::uint32_t {
         RegularBlob = 0100644,
         ExecutableBlob = 0100755,
@@ -44,7 +40,7 @@ namespace hyper {
 
     std::optional<std::vector<std::byte>> encode_tree(const Tree& tree);
 
-    std::optional<Tree> decode_tree(std::span<const std::byte> encoded);
+    std::optional<Tree> decode_tree(std::span<const std::byte> payload);
 
     std::optional<ObjectId> write_tree(const ObjectStore& object_store, const Tree& tree);
 

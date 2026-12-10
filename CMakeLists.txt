@@ -59,6 +59,7 @@ set(HYPERGIT_SOURCES
         utility/temp_file_guard.cpp
         repository/status_service.cpp
         repository/tree_snapshot_service.cpp
+        object/object.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -91,6 +92,7 @@ add_executable(HyperGitTests
         tests/cache_codec_test.cpp
         tests/cache_file_test.cpp
         tests/blob_test.cpp
+        tests/object_test.cpp
         tests/tree_test.cpp
         tests/commit_test.cpp
         tests/compression_test.cpp

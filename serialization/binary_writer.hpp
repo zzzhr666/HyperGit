@@ -20,6 +20,8 @@ namespace hyper {
 
         void write_bytes(std::span<const std::byte> bytes);
 
+        void write_text(std::string_view value);
+
         void write_string(std::string_view value);
 
         [[nodiscard]] const std::byte* data() const noexcept {

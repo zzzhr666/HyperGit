@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <format>
 
+#include "object/object.hpp"
 #include "serialization/binary_reader.hpp"
 #include "serialization/binary_writer.hpp"
 #include "storage/object_store.hpp"
@@ -48,34 +49,26 @@ namespace {
         return bytes_to_string(bytes.value());
     }
 
-    template <std::size_t N>
-    bool read_expected(hyper::BinaryReader& reader, const std::array<std::byte, N>& expected) {
+    bool read_expected(hyper::BinaryReader& reader, const std::string_view expected) {
         const auto actual = reader.read_bytes(expected.size());
-        return actual.has_value() && std::equal(actual->begin(), actual->end(), expected.begin(), expected.end());
+        return actual.has_value() && std::equal(
+            actual->begin(),
+            actual->end(),
+            expected.begin(),
+            [](const std::byte actual_byte, const char expected_byte) {
+                return actual_byte == static_cast<std::byte>(expected_byte);
+            }
+        );
     }
 
-    template <std::size_t N>
-    bool next_is(const hyper::BinaryReader& reader, const std::array<std::byte, N>& expected) {
+    bool next_is(const hyper::BinaryReader& reader, const std::string_view expected) {
         const auto actual = reader.peek_until(std::byte{' '});
         return actual.has_value() && actual->size() == expected.size() &&
-            std::equal(actual->begin(), actual->end(), expected.begin(), expected.end());
-    }
-
-    std::optional<std::size_t> parse_payload_size(const std::string_view text) {
-        if (text.empty() || (text.size() > 1 && text.front() == '0')) {
-            return std::nullopt;
-        }
-
-        std::size_t value{};
-        const auto [end, error] = std::from_chars(
-            text.data(),
-            text.data() + text.size(),
-            value
-        );
-        if (error != std::errc{} || end != text.data() + text.size()) {
-            return std::nullopt;
-        }
-        return value;
+            std::equal(actual->begin(), actual->end(), expected.begin(),
+                       [](const std::byte actual_byte, const char expected_byte) {
+                           return actual_byte == static_cast<std::byte>(expected_byte);
+                       }
+            );
     }
 
     std::optional<std::int32_t> parse_utc_offset(const std::string_view text) {
@@ -122,7 +115,7 @@ namespace {
         std::string res;
         res.append(signature.name).append(" <").append(signature.email).append("> ").append(timestamp).append(" ").
             append(hyper::format_offset_hhmm(signature.utc_offset_minutes)).append("\n");
-        writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(res.data()), res.size()});
+        writer.write_text(res);
     }
 
     std::optional<hyper::CommitSignature> parse_commit_signature(const std::string_view text) {
@@ -194,58 +187,31 @@ std::optional<std::vector<std::byte>> hyper::encode_commit(const Commit& commit)
         return std::nullopt;
     }
     BinaryWriter payload_writer;
-    payload_writer.write_bytes(CommitTreeHead);
+    payload_writer.write_text(CommitTreeField);
     const auto tree_hex = commit.tree.to_hex().append("\n");
-    payload_writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(tree_hex.data()), tree_hex.size()});
+    payload_writer.write_text(tree_hex);
     for (const auto& parent : commit.parents) {
-        payload_writer.write_bytes(ParentHead);
+        payload_writer.write_text(CommitParentField);
         auto hex = parent.to_hex();
         hex.push_back('\n');
-        payload_writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(hex.data()), hex.size()});
+        payload_writer.write_text(hex);
     }
-    payload_writer.write_bytes(AuthorHead);
+    payload_writer.write_text(CommitAuthorField);
     encode_commit_signature(payload_writer, commit.author);
 
-    payload_writer.write_bytes(CommitterHead);
+    payload_writer.write_text(CommitCommitterField);
     encode_commit_signature(payload_writer, commit.committer);
 
     payload_writer.write_bytes(std::array{std::byte{'\n'}});
-    payload_writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(commit.message.data()), commit.message.size()});
-
-    auto payload_size = payload_writer.size();
-    auto str_payload_size = std::to_string(payload_size);
-
-    BinaryWriter result_writer;
-    result_writer.write_bytes(CommitHead);
-    str_payload_size.push_back('\0');
-    result_writer.write_bytes(std::span{reinterpret_cast<const std::byte*>(str_payload_size.data()), str_payload_size.size()});
-    result_writer.write_bytes(payload_writer.bytes());
-    const auto result = result_writer.bytes();
+    payload_writer.write_text(commit.message);
+    const auto result = payload_writer.bytes();
     return std::vector<std::byte>{result.begin(), result.end()};
 }
 
-std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> encoded) {
-    BinaryReader reader{encoded};
-    if (!read_expected(reader, CommitHead)) {
-        return std::nullopt;
-    }
+std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> payload) {
+    BinaryReader payload_reader{payload};
 
-    const auto payload_size_text = reader.read_until(std::byte{'\0'});
-    if (!payload_size_text.has_value()) {
-        return std::nullopt;
-    }
-    const auto payload_size = parse_payload_size(bytes_to_string(payload_size_text.value()));
-    if (!payload_size.has_value()) {
-        return std::nullopt;
-    }
-
-    const auto payload = reader.read_bytes(payload_size.value());
-    if (!payload.has_value() || !reader.empty()) {
-        return std::nullopt;
-    }
-    BinaryReader payload_reader{payload.value()};
-
-    if (!read_expected(payload_reader, CommitTreeHead)) {
+    if (!read_expected(payload_reader, CommitTreeField)) {
         return std::nullopt;
     }
     const auto tree_id_text = read_line(payload_reader);
@@ -258,8 +224,8 @@ std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> enc
     }
 
     std::vector<ObjectId> parents;
-    while (next_is(payload_reader, ParentHead)) {
-        if (!read_expected(payload_reader, ParentHead)) {
+    while (next_is(payload_reader, CommitParentField)) {
+        if (!read_expected(payload_reader, CommitParentField)) {
             return std::nullopt;
         }
         const auto parent_text = read_line(payload_reader);
@@ -270,10 +236,10 @@ std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> enc
         if (!parent.has_value()) {
             return std::nullopt;
         }
-        parents.push_back(*parent);
+        parents.push_back(parent.value());
     }
 
-    if (!read_expected(payload_reader, AuthorHead)) {
+    if (!read_expected(payload_reader, CommitAuthorField)) {
         return std::nullopt;
     }
     const auto author_line = read_line(payload_reader);
@@ -285,7 +251,7 @@ std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> enc
         return std::nullopt;
     }
 
-    if (!read_expected(payload_reader, CommitterHead)) {
+    if (!read_expected(payload_reader, CommitCommitterField)) {
         return std::nullopt;
     }
     const auto committer_line = read_line(payload_reader);
@@ -304,7 +270,7 @@ std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> enc
 
     const auto message = bytes_to_string(payload_reader.read_all());
     return Commit{
-        .tree = *tree,
+        .tree = tree.value(),
         .parents = std::move(parents),
         .author = author.value(),
         .committer = committer.value(),
@@ -313,17 +279,21 @@ std::optional<hyper::Commit> hyper::decode_commit(std::span<const std::byte> enc
 }
 
 std::optional<hyper::ObjectId> hyper::write_commit(const ObjectStore& object_store, const Commit& commit) {
-    auto encoded = encode_commit(commit);
-    if (!encoded.has_value()) {
+    const auto payload = encode_commit(commit);
+    if (!payload.has_value()) {
         return std::nullopt;
     }
-    return object_store.write(encoded.value());
+    return object_store.write(encode_object(ObjectType::Commit, payload.value()));
 }
 
 std::optional<hyper::Commit> hyper::read_commit(const ObjectStore& object_store, const ObjectId& object_id) {
-    auto bytes = object_store.read(object_id);
-    if (!bytes.has_value()) {
+    const auto encoded = object_store.read(object_id);
+    if (!encoded.has_value()) {
         return std::nullopt;
     }
-    return decode_commit(bytes.value());
+    const auto object = parse_object(encoded.value());
+    if (!object.has_value() || object.value().type != ObjectType::Commit) {
+        return std::nullopt;
+    }
+    return decode_commit(object.value().payload);
 }
