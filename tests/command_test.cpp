@@ -143,6 +143,63 @@ TEST(CommandTest, InitReportsFailureWhenTargetPathIsAFile) {
     ));
 }
 
+TEST(CommandTest, ConfigWritesUserIdentity) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 3> args = {
+        "--user",
+        "Ada Lovelace",
+        "ada@example.com",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("config", args), 0);
+    EXPECT_TRUE(testing::internal::GetCapturedStdout().empty());
+
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    const auto identity = repository->config().read_user_identity();
+    ASSERT_TRUE(identity.has_value());
+    EXPECT_EQ(identity->name, "Ada Lovelace");
+    EXPECT_EQ(identity->email, "ada@example.com");
+}
+
+TEST(CommandTest, ConfigRejectsInvalidInvocationWithoutWritingConfig) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto config_path = repository_path / hyper::RepositoryDirectoryName /
+        "config";
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> missing_values = {
+            "--user",
+        };
+        EXPECT_NE(hyper::command::dispatch("config", missing_values), 0);
+
+        constexpr std::array<std::string_view, 3> unsupported_option = {
+            "--unknown",
+            "Ada Lovelace",
+            "ada@example.com",
+        };
+        EXPECT_NE(hyper::command::dispatch("config", unsupported_option), 0);
+        EXPECT_FALSE(std::filesystem::exists(config_path));
+    }
+
+    {
+        CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
+        constexpr std::array<std::string_view, 3> valid_args = {
+            "--user",
+            "Ada Lovelace",
+            "ada@example.com",
+        };
+        EXPECT_NE(hyper::command::dispatch("config", valid_args), 0);
+    }
+}
+
 TEST(CommandTest, AddStagesAllFilesAndWritesOneSortedIndex) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";

@@ -10,17 +10,20 @@
 namespace {
     void print_usage() {
         std::cout << R"(Usage:
-  hypergit <command> [<args>]
+  hyperGit <command> [<args>]
 
 Commands:
-  init [<path>]       Initialize a HyperGit repository.
-  add <path>...       Add one or more paths to the index.
-  commit -m <message> Create a commit from the current index.
-  log                 Show commit history.
+  init [<path>]                    Initialize a HyperGit repository.
+  config --user <name> <email>     Set the repository user identity.
+  add <path>...                    Add one or more paths to the index.
+  write-tree                       Write the current index as a tree object.
+  commit -m <message>              Create a commit from the current index.
+  log                              Show commit history.
+  status                           Show staged, unstaged, and untracked changes.
 
 Options:
-  -h, --help          Show this help message.
-  -v, --version       Show HyperGit version information.
+  -h, --help                     Show this help message.
+  -v, --version                  Show HyperGit version information.
 
 HyperGit is a Git-inspired version control system for learning.
 )";

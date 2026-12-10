@@ -30,6 +30,19 @@ namespace {
     int run_commit(std::span<const std::string_view> args);
     int run_log(std::span<const std::string_view> args);
     int run_status(std::span<const std::string_view> args);
+    int run_config(std::span<const std::string_view> args);
+
+
+    constexpr std::array Commands = {
+        CommandEntry{.name = "init", .handler = run_init},
+        CommandEntry{.name = "add", .handler = run_add},
+        CommandEntry{.name = "write-tree", .handler = run_write_tree},
+        CommandEntry{.name = "commit", .handler = run_commit},
+        CommandEntry{.name = "log", .handler = run_log},
+        CommandEntry{.name = "status", .handler = run_status},
+        CommandEntry{.name = "config", .handler = run_config},
+
+    };
 
     void print_commit_record(const hyper::CommitRecord& record) {
         const auto& commit = record.commit;
@@ -46,16 +59,6 @@ namespace {
         );
         std::cout << std::format("\n{}\n\n", commit.message);
     }
-
-    constexpr std::array Commands = {
-        CommandEntry{.name = "init", .handler = run_init},
-        CommandEntry{.name = "add", .handler = run_add},
-        CommandEntry{.name = "write-tree", .handler = run_write_tree},
-        CommandEntry{.name = "commit", .handler = run_commit},
-        CommandEntry{.name = "log", .handler = run_log},
-        CommandEntry{.name = "status", .handler = run_status},
-    };
-
 
     int run_init(const std::span<const std::string_view> args) {
         if (args.size() > 1) {
@@ -295,6 +298,37 @@ namespace {
             for (const auto& path : untracked_files.value()) {
                 std::cout << std::format("{}\n", path.string());
             }
+        }
+        return 0;
+    }
+
+    int run_config(std::span<const std::string_view> args) {
+        if (args.size() != 3) {
+            std::cerr << std::format("invalid number of arguments\n");
+            return 1;
+        }
+        if (args[0] != "--user") {
+            std::cerr << std::format("unsupported arguments:{}\n", args[0]);
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("failed to get current path: {}\n", ec.message());
+            return 1;
+        }
+        const auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("failed to find hyperGit repository\n");
+            return 1;
+        }
+        const auto identity = hyper::UserIdentity{
+            .name = std::string{args[1]},
+            .email = std::string{args[2]},
+        };
+        if (!repository->config().write_user_identity(identity)) {
+            std::cerr << std::format("failed to write user identity\n");
+            return 1;
         }
         return 0;
     }

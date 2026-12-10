@@ -16,10 +16,12 @@ HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当
 - 将 index 转换为嵌套 tree；
 - 基于 `HEAD` 符号引用和 branch ref 的线性提交；
 - 原子更新 index、ref 和配置文件；
-- `init`、`add`、`write-tree`、`commit -m` 命令；
-- 174 个自动化测试。
+- `init`、`config --user`、`add`、`write-tree`、`commit -m`、`log` 和
+  `status` 命令；
+- `status` 可显示已暂存、未暂存和未跟踪的普通文件。
 
-当前尚未实现历史遍历、`log`、分支切换、工作区恢复、删除暂存项、远程仓库、合并和 Git 兼容。
+当前尚未实现分支切换、工作区恢复、删除暂存项、远程仓库、合并和 Git
+兼容。
 
 ## 环境要求
 
@@ -37,10 +39,10 @@ cmake --build cmake-build-release
 ctest --test-dir cmake-build-release --output-on-failure
 ```
 
-可执行文件为 `HyperGit`；在类 Unix 环境下通常位于：
+可执行文件为 `hyperGit`；在类 Unix 环境下通常位于：
 
 ```bash
-./cmake-build-release/HyperGit
+./cmake-build-release/hyperGit
 ```
 
 ## 最小使用流程
@@ -48,7 +50,7 @@ ctest --test-dir cmake-build-release --output-on-failure
 初始化仓库：
 
 ```bash
-HyperGit init
+hyperGit init
 ```
 
 初始化会创建：
@@ -61,35 +63,45 @@ HyperGit init
 
 其中 `HEAD` 初始内容为 `ref: refs/heads/main`；`main` 在首次提交前是 unborn branch。
 
-提交前需要配置身份。当前尚未提供 `config` 命令，因此请手动创建 `.hypergit/config`：
+提交前配置身份：
 
-```ini
-[user]
-name = Ada Lovelace
-email = ada@example.com
+```bash
+hyperGit config --user "Ada Lovelace" "ada@example.com"
 ```
 
 暂存文件：
 
 ```bash
-HyperGit add README.md src/main.cpp
+hyperGit add README.md src/main.cpp
+```
+
+查看当前工作区状态：
+
+```bash
+hyperGit status
 ```
 
 从当前 index 创建并输出根 tree 的对象 ID：
 
 ```bash
-HyperGit write-tree
+hyperGit write-tree
 ```
 
 创建提交：
 
 ```bash
-HyperGit commit -m "Initial snapshot"
+hyperGit commit -m "Initial snapshot"
 ```
 
 `commit` 会从当前 index 创建 tree，再创建 commit，最后将 `HEAD` 指向的 branch ref 更新为新 commit。首次提交没有 parent；后续提交将当前 branch 的 commit 作为唯一 parent。
 
 当前 author 与 committer 都来自 `.hypergit/config` 中的 `[user]` 身份；时间使用 Unix 秒，时区暂时固定为 `+0000`。
+
+查看线性提交历史：
+
+```bash
+hyperGit log
+```
 
 ## 数据模型
 
@@ -116,15 +128,15 @@ tree object ──► commit object ──► refs/heads/main
 
 ## 与 Git 的主要差异
 
-| 项目 | Git | HyperGit |
-|---|---|---|
-| 目标 | 通用、成熟的版本控制系统 | 学习 Git 核心设计的 C++ 实践 |
-| 哈希 | SHA-1 或 SHA-256 | SHA-256 |
-| 对象压缩 | zlib | Zstd |
-| 平台抽象 | 包含大量平台相关实现 | 优先使用 C++ 标准库与 `std::filesystem` |
-| index | Git index 格式 | 自定义、带 SHA-256 校验的格式 |
-| 仓库兼容 | 与 Git 工具链兼容 | 不兼容 Git 仓库 |
-| 当前提交模型 | 完整 DAG、分支和合并 | 仅支持当前 HEAD branch 的线性提交 |
+| 项目         | Git                      | HyperGit                                |
+|--------------|--------------------------|-----------------------------------------|
+| 目标         | 通用、成熟的版本控制系统 | 学习 Git 核心设计的 C++ 实践            |
+| 哈希         | SHA-1 或 SHA-256         | SHA-256                                 |
+| 对象压缩     | zlib                     | Zstd                                    |
+| 平台抽象     | 包含大量平台相关实现     | 优先使用 C++ 标准库与 `std::filesystem` |
+| index        | Git index 格式           | 自定义、带 SHA-256 校验的格式           |
+| 仓库兼容     | 与 Git 工具链兼容        | 不兼容 Git 仓库                         |
+| 当前提交模型 | 完整 DAG、分支和合并     | 仅支持当前 HEAD branch 的线性提交       |
 
 ## 设计原则
 
