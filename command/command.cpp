@@ -12,6 +12,7 @@
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
 #include "repository/repository.hpp"
+#include "repository/restore_service.hpp"
 #include "repository/status_service.hpp"
 
 namespace {
@@ -28,6 +29,7 @@ namespace {
     int run_log(std::span<const std::string_view> args);
     int run_status(std::span<const std::string_view> args);
     int run_config(std::span<const std::string_view> args);
+    int run_restore(std::span<const std::string_view> args);
 
 
     constexpr std::array Commands = {
@@ -37,6 +39,7 @@ namespace {
         CommandEntry{.name = "log", .handler = run_log},
         CommandEntry{.name = "status", .handler = run_status},
         CommandEntry{.name = "config", .handler = run_config},
+        CommandEntry{.name = "restore", .handler = run_restore},
     };
 
     void print_commit_record(const hyper::CommitRecord& record) {
@@ -313,6 +316,38 @@ namespace {
         };
         if (!repository->config().write_user_identity(identity)) {
             std::cerr << std::format("failed to write user identity\n");
+            return 1;
+        }
+        return 0;
+    }
+    int run_restore(std::span<const std::string_view> args) {
+        if (args.empty()) {
+            std::cerr << std::format("missing arguments\n");
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("failed to get current path: {}\n", ec.message());
+            return 1;
+        }
+        const auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("failed to find hyperGit repository\n");
+            return 1;
+        }
+        std::vector<std::filesystem::path>paths;
+        paths.reserve(args.size());
+        for (const auto& path : args) {
+            auto relative_path = repository->to_repo_path(current_path,path);
+            if (!relative_path.has_value()) {
+                std::cerr << std::format("failed to get relative path:{}\n", path);
+                return 1;
+            }
+            paths.emplace_back(relative_path.value());
+        }
+        if (!hyper::restore_paths_from_index(repository.value(),paths)) {
+            std::cerr << std::format("failed to restore paths\n");
             return 1;
         }
         return 0;

@@ -73,6 +73,21 @@ void write_file(
     ASSERT_TRUE(file.good());
 }
 
+std::vector<std::byte> read_file(const std::filesystem::path& path) {
+    const auto size = std::filesystem::file_size(path);
+    std::vector<std::byte> content(size);
+    std::ifstream file(path, std::ios::binary);
+    EXPECT_TRUE(file.is_open());
+    if (size != 0) {
+        file.read(
+            reinterpret_cast<char*>(content.data()),
+            static_cast<std::streamsize>(content.size())
+        );
+    }
+    EXPECT_TRUE(file.good() || file.eof());
+    return content;
+}
+
 std::filesystem::path index_path(const std::filesystem::path& work_tree) {
     return work_tree / hyper::RepositoryDirectoryName / hyper::IndexFileName;
 }
@@ -688,5 +703,95 @@ TEST(CommandTest, StatusRejectsArgumentsAndInvocationOutsideRepository) {
         CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
         const std::span<const std::string_view> args;
         EXPECT_NE(hyper::command::dispatch("status", args), 0);
+    }
+}
+
+TEST(CommandTest, RestoreUsesPathRelativeToCurrentWorkingDirectory) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    const auto source_directory = repository_path / "src";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    ASSERT_TRUE(std::filesystem::create_directory(source_directory));
+    constexpr std::array original = {
+        std::byte{'o'},
+        std::byte{'r'},
+        std::byte{'i'},
+        std::byte{'g'},
+        std::byte{'i'},
+        std::byte{'n'},
+        std::byte{'a'},
+        std::byte{'l'},
+    };
+    constexpr std::array changed = {
+        std::byte{'c'},
+        std::byte{'h'},
+        std::byte{'a'},
+        std::byte{'n'},
+        std::byte{'g'},
+        std::byte{'e'},
+        std::byte{'d'},
+    };
+    write_file(source_directory / "main.cpp", original);
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> add_args = {"src/main.cpp"};
+        ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    }
+
+    write_file(source_directory / "main.cpp", changed);
+
+    CurrentDirectoryGuard current_directory_guard(source_directory);
+    constexpr std::array<std::string_view, 1> restore_args = {"main.cpp"};
+    EXPECT_EQ(hyper::command::dispatch("restore", restore_args), 0);
+    EXPECT_EQ(
+        read_file(source_directory / "main.cpp"),
+        std::vector<std::byte>(original.begin(), original.end())
+    );
+}
+
+TEST(CommandTest, RestoreRejectsInvalidInvocationWithoutModifyingFile) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    constexpr std::array original = {
+        std::byte{'o'},
+        std::byte{'r'},
+        std::byte{'i'},
+        std::byte{'g'},
+    };
+    constexpr std::array changed = {
+        std::byte{'c'},
+        std::byte{'h'},
+        std::byte{'g'},
+    };
+    write_file(repository_path / "tracked.txt", original);
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+        ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    }
+
+    write_file(repository_path / "tracked.txt", changed);
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        const std::span<const std::string_view> no_args;
+        EXPECT_NE(hyper::command::dispatch("restore", no_args), 0);
+        EXPECT_EQ(
+            read_file(repository_path / "tracked.txt"),
+            std::vector<std::byte>(changed.begin(), changed.end())
+        );
+    }
+
+    {
+        CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
+        constexpr std::array<std::string_view, 1> restore_args = {"repository/tracked.txt"};
+        EXPECT_NE(hyper::command::dispatch("restore", restore_args), 0);
+        EXPECT_EQ(
+            read_file(repository_path / "tracked.txt"),
+            std::vector<std::byte>(changed.begin(), changed.end())
+        );
     }
 }

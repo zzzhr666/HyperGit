@@ -127,3 +127,58 @@ TEST(RepositoryPathTest, RepresentsWorkTreeAsCurrentDirectory) {
     ASSERT_TRUE(result.has_value());
     EXPECT_EQ(*result, ".");
 }
+
+TEST(RepositoryPathTest, ConvertsMissingRelativePathFromNestedWorkingDirectory) {
+    TemporaryDirectory temporary_directory;
+    const auto work_tree = temporary_directory.path() / "repository";
+    const auto working_directory = work_tree / "src" / "library";
+    ASSERT_TRUE(hyper::init_repository(work_tree));
+    ASSERT_TRUE(std::filesystem::create_directories(working_directory));
+
+    const auto result = make_repository(work_tree).to_repo_path(
+        working_directory,
+        "generated/output.cpp"
+    );
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(
+        result.value(),
+        std::filesystem::path("src") / "library" / "generated" / "output.cpp"
+    );
+}
+
+TEST(RepositoryPathTest, NormalizesMissingPathParentComponentsInsideWorkTree) {
+    TemporaryDirectory temporary_directory;
+    const auto work_tree = temporary_directory.path() / "repository";
+    const auto working_directory = work_tree / "src" / "library";
+    ASSERT_TRUE(hyper::init_repository(work_tree));
+    ASSERT_TRUE(std::filesystem::create_directories(working_directory));
+
+    const auto result = make_repository(work_tree).to_repo_path(
+        working_directory,
+        "../include/generated.hpp"
+    );
+
+    ASSERT_TRUE(result.has_value());
+    EXPECT_EQ(
+        result.value(),
+        std::filesystem::path("src") / "include" / "generated.hpp"
+    );
+}
+
+TEST(RepositoryPathTest, RejectsMissingPathOutsideWorkTree) {
+    TemporaryDirectory temporary_directory;
+    const auto work_tree = temporary_directory.path() / "repository";
+    const auto working_directory = work_tree / "src";
+    ASSERT_TRUE(hyper::init_repository(work_tree));
+    ASSERT_TRUE(std::filesystem::create_directories(working_directory));
+
+    EXPECT_FALSE(make_repository(work_tree).to_repo_path(
+        working_directory,
+        "../../outside/missing.txt"
+    ).has_value());
+    EXPECT_FALSE(make_repository(work_tree).to_repo_path(
+        working_directory,
+        temporary_directory.path() / "outside" / "missing.txt"
+    ).has_value());
+}
