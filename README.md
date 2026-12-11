@@ -16,8 +16,7 @@ HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当
 - 将 index 转换为嵌套 tree；
 - 基于 `HEAD` 符号引用和 branch ref 的线性提交；
 - 原子更新 index、ref 和配置文件；
-- `init`、`config --user`、`add`、`write-tree`、`commit -m`、`log` 和
-  `status` 命令；
+- `init`、`config --user`、`add`、`commit -m`、`log` 和 `status` 命令；
 - `status` 可显示已暂存、未暂存和未跟踪的普通文件。
 
 当前尚未实现分支切换、工作区恢复、删除暂存项、远程仓库、合并和 Git
@@ -79,12 +78,6 @@ hyperGit add README.md src/main.cpp
 
 ```bash
 hyperGit status
-```
-
-从当前 index 创建并输出根 tree 的对象 ID：
-
-```bash
-hyperGit write-tree
 ```
 
 创建提交：

@@ -7,10 +7,8 @@
 #include <iostream>
 #include <vector>
 
-#include "index/cache_codec.hpp"
 #include "index/staging.hpp"
 #include "object/commit.hpp"
-#include "object/tree.hpp"
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
 #include "repository/repository.hpp"
@@ -26,7 +24,6 @@ namespace {
 
     int run_init(std::span<const std::string_view> args);
     int run_add(std::span<const std::string_view> args);
-    int run_write_tree(std::span<const std::string_view> args);
     int run_commit(std::span<const std::string_view> args);
     int run_log(std::span<const std::string_view> args);
     int run_status(std::span<const std::string_view> args);
@@ -36,12 +33,10 @@ namespace {
     constexpr std::array Commands = {
         CommandEntry{.name = "init", .handler = run_init},
         CommandEntry{.name = "add", .handler = run_add},
-        CommandEntry{.name = "write-tree", .handler = run_write_tree},
         CommandEntry{.name = "commit", .handler = run_commit},
         CommandEntry{.name = "log", .handler = run_log},
         CommandEntry{.name = "status", .handler = run_status},
         CommandEntry{.name = "config", .handler = run_config},
-
     };
 
     void print_commit_record(const hyper::CommitRecord& record) {
@@ -123,36 +118,6 @@ namespace {
             removals.emplace_back(rel_path.value());
         }
         return repository.index().update(upserts, removals) ? 0 : 1;
-    }
-
-    int run_write_tree(const std::span<const std::string_view> args) {
-        if (!args.empty()) {
-            std::cerr << std::format("unexpected arguments\n");
-            return 1;
-        }
-        std::error_code ec;
-        const auto current_path = std::filesystem::current_path(ec);
-        if (ec) {
-            std::cerr << std::format("invalid path:{}\n", current_path.string());
-            return 1;
-        }
-        const auto repository = hyper::find_repository(current_path);
-        if (!repository.has_value()) {
-            std::cerr << std::format("failed to find hyperGit repository\n");
-            return 1;
-        }
-        const auto index = repository->index().read();
-        if (!index.has_value()) {
-            std::cerr << std::format("failed to read cache file\n");
-            return 1;
-        }
-        const auto obj_id = hyper::write_tree_from_index(repository->objects(), index.value().entries);
-        if (!obj_id.has_value()) {
-            std::cerr << std::format("failed to write tree\n");
-            return 1;
-        }
-        std::cout << std::format("{}\n", obj_id.value().to_hex());
-        return 0;
     }
 
     int run_commit(const std::span<const std::string_view> args) {

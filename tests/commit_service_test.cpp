@@ -86,7 +86,7 @@ void stage(
         path
     );
     ASSERT_TRUE(entry.has_value());
-    ASSERT_TRUE(repository.index().update(std::array{*entry}));
+    ASSERT_TRUE(repository.index().update(std::array{*entry},{}));
 }
 
 } // namespace

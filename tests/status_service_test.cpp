@@ -89,7 +89,7 @@ void stage_file(
 ) {
     const auto entry = repository.index().stage_file(repository.work_tree, path);
     ASSERT_TRUE(entry.has_value());
-    ASSERT_TRUE(repository.index().update(std::array{*entry}));
+    ASSERT_TRUE(repository.index().update(std::array{*entry},{}));
 }
 
 hyper::CommitSignature signature(const std::int64_t timestamp) {

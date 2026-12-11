@@ -16,7 +16,6 @@ Commands:
   init [<path>]                    Initialize a HyperGit repository.
   config --user <name> <email>     Set the repository user identity.
   add <path>...                    Add one or more paths to the index.
-  write-tree                       Write the current index as a tree object.
   commit -m <message>              Create a commit from the current index.
   log                              Show commit history.
   status                           Show staged, unstaged, and untracked changes.

@@ -60,6 +60,7 @@ set(HYPERGIT_SOURCES
         repository/status_service.cpp
         repository/tree_snapshot_service.cpp
         object/object.cpp
+        repository/read_tree_service.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -104,6 +105,7 @@ add_executable(HyperGitTests
         tests/history_service_test.cpp
         tests/status_service_test.cpp
         tests/tree_snapshot_service_test.cpp
+        tests/read_tree_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp

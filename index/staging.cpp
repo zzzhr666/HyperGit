@@ -8,6 +8,7 @@
 #include "object/blob.hpp"
 #include "repository/repository_path.hpp"
 #include "repository/repository.hpp"
+
 namespace {
     std::optional<std::int64_t> modified_time_ns(const std::filesystem::path& path) {
         std::error_code ec;
@@ -21,8 +22,7 @@ namespace {
 }
 
 hyper::Index::Index(std::filesystem::path work_tree, std::filesystem::path metadata_dir, ObjectStore object_store)
-    : work_tree_(std::move(work_tree)), metadata_dir_(std::move(metadata_dir)), object_store_(std::move(object_store)) {
-}
+    : work_tree_(std::move(work_tree)), metadata_dir_(std::move(metadata_dir)), object_store_(std::move(object_store)) {}
 
 std::optional<hyper::CacheEntry> hyper::Index::stage_file(const std::filesystem::path& working_directory, const std::filesystem::path& input_path) const {
     std::error_code ec;
@@ -69,7 +69,7 @@ std::optional<hyper::CacheEntry> hyper::Index::stage_file(const std::filesystem:
     const auto group_executable = (permissions & std::filesystem::perms::group_exec) != std::filesystem::perms::none;
     const auto others_executable = (permissions & std::filesystem::perms::others_exec) != std::filesystem::perms::none;
 
-    const auto mode = owner_executable || group_executable || others_executable ? FileMode::Executable:FileMode::Regular;
+    const auto mode = owner_executable || group_executable || others_executable ? FileMode::Executable : FileMode::Regular;
     return CacheEntry{
         .modified_time_ns = *modified_time,
         .file_size = static_cast<std::uint64_t>(file_size),
@@ -79,8 +79,8 @@ std::optional<hyper::CacheEntry> hyper::Index::stage_file(const std::filesystem:
     };
 }
 
-bool hyper::Index::update(const std::span<const CacheEntry> upserts,std::span<const std::filesystem::path> removals) const {
-    if (upserts.empty()&&removals.empty()) {
+bool hyper::Index::update(const std::span<const CacheEntry> upserts, const std::span<const std::filesystem::path> removals) const {
+    if (upserts.empty() && removals.empty()) {
         return true;
     }
     const auto index_path = metadata_dir_ / IndexFileName;
@@ -104,7 +104,7 @@ bool hyper::Index::update(const std::span<const CacheEntry> upserts,std::span<co
         }
         index = std::move(index_opt.value());
         for (auto& removal : removals) {
-            auto it = std::ranges::lower_bound(index.entries,removal,{},&CacheEntry::path);
+            auto it = std::ranges::lower_bound(index.entries, removal, {}, &CacheEntry::path);
             if (it == index.entries.end() || it->path != removal) {
                 continue;
             }
@@ -125,4 +125,15 @@ bool hyper::Index::update(const std::span<const CacheEntry> upserts,std::span<co
 
 std::optional<hyper::CacheIndex> hyper::Index::read() const {
     return cache::read_cache_file(metadata_dir_ / IndexFileName);
+}
+
+bool hyper::Index::replace(std::span<const CacheEntry> entries) const {
+    const auto file_path = metadata_dir_ / IndexFileName;
+    return cache::write_cache_file(file_path, CacheIndex{
+                                       .header = CacheHeader{
+                                           .signature = FormatSignature,
+                                           .version = CurVersion,
+                                       },
+                                       .entries = std::vector<CacheEntry>{entries.begin(), entries.end()},
+                                   });
 }
