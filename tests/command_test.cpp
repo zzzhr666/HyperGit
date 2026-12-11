@@ -877,3 +877,99 @@ TEST(CommandTest, RestoreStagedSelectivelyRestoresIndexFromHeadWithoutChangingWo
         std::vector<std::byte>(work_tree.begin(), work_tree.end())
     );
 }
+
+TEST(CommandTest, BranchCreatesReferenceAtCurrentHeadWithoutChangingHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "tracked.txt", std::array{std::byte{'x'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "initial",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> branch_args = {"feature"};
+    ASSERT_EQ(hyper::command::dispatch("branch", branch_args), 0);
+
+    const auto head_path = repository->references().read_head();
+    ASSERT_TRUE(head_path.has_value());
+    EXPECT_EQ(head_path.value(), std::filesystem::path("refs/heads/main"));
+    const auto head = repository->references().read(head_path.value());
+    ASSERT_TRUE(head.has_value());
+    ASSERT_TRUE(head->object_id.has_value());
+    const auto branch = repository->references().read("refs/heads/feature");
+    ASSERT_TRUE(branch.has_value());
+    EXPECT_EQ(branch->object_id, head->object_id);
+}
+
+TEST(CommandTest, BranchRejectsDuplicateUnbornHeadAndInvalidNameWithoutWritingReference) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> branch_args = {"feature"};
+        EXPECT_NE(hyper::command::dispatch("branch", branch_args), 0);
+        EXPECT_FALSE(std::filesystem::exists(
+            repository->metadata_dir / "refs" / "heads" / "feature"
+        ));
+
+        constexpr std::array<std::string_view, 1> invalid_args = {"../invalid"};
+        EXPECT_NE(hyper::command::dispatch("branch", invalid_args), 0);
+        EXPECT_FALSE(std::filesystem::exists(
+            repository->metadata_dir / "refs" / "invalid"
+        ));
+    }
+
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "tracked.txt", std::array{std::byte{'x'}});
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+        ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+        constexpr std::array<std::string_view, 2> commit_args = {
+            "-m",
+            "initial",
+        };
+        testing::internal::CaptureStdout();
+        ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+        testing::internal::GetCapturedStdout();
+
+        constexpr std::array<std::string_view, 1> branch_args = {"feature"};
+        ASSERT_EQ(hyper::command::dispatch("branch", branch_args), 0);
+        const auto original_branch = repository->references().read("refs/heads/feature");
+        ASSERT_TRUE(original_branch.has_value());
+        ASSERT_TRUE(original_branch->object_id.has_value());
+
+        write_file(repository_path / "tracked.txt", std::array{std::byte{'y'}});
+        ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+        testing::internal::CaptureStdout();
+        ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+        testing::internal::GetCapturedStdout();
+
+        EXPECT_NE(hyper::command::dispatch("branch", branch_args), 0);
+        const auto branch_after_duplicate = repository->references().read("refs/heads/feature");
+        ASSERT_TRUE(branch_after_duplicate.has_value());
+        EXPECT_EQ(branch_after_duplicate->object_id, original_branch->object_id);
+    }
+}

@@ -9,6 +9,7 @@
 
 #include "index/staging.hpp"
 #include "object/commit.hpp"
+#include "repository/branch_service.hpp"
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
 #include "repository/read_tree_service.hpp"
@@ -31,6 +32,7 @@ namespace {
     int run_status(std::span<const std::string_view> args);
     int run_config(std::span<const std::string_view> args);
     int run_restore(std::span<const std::string_view> args);
+    int run_branch(std::span<const std::string_view> args);
 
 
     constexpr std::array Commands = {
@@ -41,6 +43,7 @@ namespace {
         CommandEntry{.name = "status", .handler = run_status},
         CommandEntry{.name = "config", .handler = run_config},
         CommandEntry{.name = "restore", .handler = run_restore},
+        CommandEntry{.name = "branch", .handler = run_branch},
     };
 
     void print_commit_record(const hyper::CommitRecord& record) {
@@ -54,7 +57,7 @@ namespace {
     int run_init(const std::span<const std::string_view> args) {
         if (args.size() > 1) {
             std::cerr << "error: 'init' accepts at most one path\n"
-                         "usage: hyperGit init [<path>]\n";
+                "usage: hyperGit init [<path>]\n";
             return 1;
         }
         const std::filesystem::path path = args.empty() ? std::filesystem::current_path() : args.front();
@@ -69,7 +72,7 @@ namespace {
     int run_add(const std::span<const std::string_view> args) {
         if (args.empty()) {
             std::cerr << "error: 'add' requires at least one path\n"
-                         "usage: hyperGit add <path>...\n";
+                "usage: hyperGit add <path>...\n";
             return 1;
         }
         std::error_code ec;
@@ -117,7 +120,7 @@ namespace {
         }
         if (!repository.index().update(upserts, removals)) {
             std::cerr << "error: could not update the index\n"
-                         "hint: the index may be unreadable or the repository metadata directory may not be writable\n";
+                "hint: the index may be unreadable or the repository metadata directory may not be writable\n";
             return 1;
         }
         return 0;
@@ -126,7 +129,7 @@ namespace {
     int run_commit(const std::span<const std::string_view> args) {
         if (args.size() != 2) {
             std::cerr << "error: 'commit' requires exactly one message\n"
-                         "usage: hyperGit commit -m <message>\n";
+                "usage: hyperGit commit -m <message>\n";
             return 1;
         }
         if (args.front() != "-m") {
@@ -147,7 +150,7 @@ namespace {
         auto config_opt = repository->config().read_user_identity();
         if (!config_opt.has_value()) {
             std::cerr << "error: no valid repository user identity is configured\n"
-                         "hint: run 'hyperGit config --user <name> <email>' first\n";
+                "hint: run 'hyperGit config --user <name> <email>' first\n";
             return 1;
         }
         auto& [name, email] = config_opt.value();
@@ -163,7 +166,7 @@ namespace {
         const auto object_id = hyper::create_commit_from_index(repository.value(), args[1], signature, signature);
         if (!object_id.has_value()) {
             std::cerr << "error: could not create commit from the current index\n"
-                         "hint: add at least one file and verify that repository metadata is writable\n";
+                "hint: add at least one file and verify that repository metadata is writable\n";
             return 1;
         }
         std::cout << std::format("{}\n", object_id.value().to_hex());
@@ -174,7 +177,7 @@ namespace {
     int run_log(const std::span<const std::string_view> args) {
         if (!args.empty()) {
             std::cerr << "error: 'log' does not accept arguments\n"
-                         "usage: hyperGit log\n";
+                "usage: hyperGit log\n";
             return 1;
         }
         std::error_code ec;
@@ -191,7 +194,7 @@ namespace {
         auto commits_opt = hyper::read_history_from_head(repository.value());
         if (!commits_opt.has_value()) {
             std::cerr << "error: could not read commit history\n"
-                         "hint: HEAD or a referenced commit may be malformed or missing\n";
+                "hint: HEAD or a referenced commit may be malformed or missing\n";
             return 1;
         }
         for (const auto& commit : commits_opt.value()) {
@@ -203,7 +206,7 @@ namespace {
     int run_status(std::span<const std::string_view> args) {
         if (!args.empty()) {
             std::cerr << "error: 'status' does not accept arguments\n"
-                         "usage: hyperGit status\n";
+                "usage: hyperGit status\n";
             return 1;
         }
         std::error_code ec;
@@ -220,7 +223,7 @@ namespace {
         auto index_changes = hyper::read_index_change_from_HEAD(repository.value());
         if (!index_changes.has_value()) {
             std::cerr << "error: could not compare the index with HEAD\n"
-                         "hint: the index, HEAD, or a referenced object may be malformed or missing\n";
+                "hint: the index, HEAD, or a referenced object may be malformed or missing\n";
             return 1;
         }
         auto worktree_changes_opt = hyper::read_work_tree_changes(repository.value());
@@ -299,7 +302,7 @@ namespace {
     int run_config(std::span<const std::string_view> args) {
         if (args.size() != 3) {
             std::cerr << "error: 'config --user' requires a name and an email address\n"
-                         "usage: hyperGit config --user <name> <email>\n";
+                "usage: hyperGit config --user <name> <email>\n";
             return 1;
         }
         if (args[0] != "--user") {
@@ -323,15 +326,16 @@ namespace {
         };
         if (!repository->config().write_user_identity(identity)) {
             std::cerr << "error: could not write repository user identity\n"
-                         "hint: ensure the repository metadata directory is writable\n";
+                "hint: ensure the repository metadata directory is writable\n";
             return 1;
         }
         return 0;
     }
+
     int run_restore(std::span<const std::string_view> args) {
         if (args.empty()) {
             std::cerr << "error: 'restore' requires at least one path\n"
-                         "usage: hyperGit restore [--staged] <path>...\n";
+                "usage: hyperGit restore [--staged] <path>...\n";
             return 1;
         }
         std::error_code ec;
@@ -351,14 +355,14 @@ namespace {
             is_selective = true;
             if (args.empty()) {
                 std::cerr << "error: 'restore --staged' requires at least one path\n"
-                             "usage: hyperGit restore --staged <path>...\n";
+                    "usage: hyperGit restore --staged <path>...\n";
                 return 1;
             }
         }
-        std::vector<std::filesystem::path>paths;
+        std::vector<std::filesystem::path> paths;
         paths.reserve(args.size());
         for (const auto& path : args) {
-            auto relative_path = repository->to_repo_path(current_path,path);
+            auto relative_path = repository->to_repo_path(current_path, path);
             if (!relative_path.has_value()) {
                 std::cerr << std::format("error: cannot restore '{}': the path resolves outside this repository\n", path);
                 return 1;
@@ -379,24 +383,50 @@ namespace {
             const auto& object_id = head->object_id;
             if (!object_id.has_value()) {
                 std::cerr << "error: cannot restore the index from an unborn HEAD\n"
-                             "hint: create a commit first\n";
+                    "hint: create a commit first\n";
                 return 1;
             }
-            auto commit = hyper::read_commit(repository->objects(),object_id.value());
+            auto commit = hyper::read_commit(repository->objects(), object_id.value());
             if (!commit.has_value()) {
                 std::cerr << std::format("error: could not read HEAD commit '{}'\n", object_id->to_hex());
                 return 1;
             }
             if (!hyper::replace_index_from_tree(repository.value(), commit.value().tree, paths)) {
                 std::cerr << "error: could not restore the requested paths to the index\n"
-                             "hint: each path must exist in HEAD or in the current index\n";
+                    "hint: each path must exist in HEAD or in the current index\n";
                 return 1;
             }
             return 0;
         }
-        if (!hyper::restore_paths_from_index(repository.value(),paths)) {
+        if (!hyper::restore_paths_from_index(repository.value(), paths)) {
             std::cerr << "error: could not restore the requested paths to the working tree\n"
-                         "hint: each path must exist in the current index and its blob must be readable\n";
+                "hint: each path must exist in the current index and its blob must be readable\n";
+            return 1;
+        }
+        return 0;
+    }
+
+    int run_branch(std::span<const std::string_view> args) {
+        if (args.size() != 1) { // FIXME 后续可以空参数列出本地分支
+            std::cerr << "error: 'branch' requires exactly one branch name\n"
+                "usage: hyperGit branch <name>\n";
+            return 1;
+        }
+        std::error_code ec;
+        auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("error: could not determine the current working directory: {}\n", ec.message());
+            return 1;
+        }
+        auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("error: no HyperGit repository found from '{}'\n"
+                                     "hint: run 'hyperGit init' to create one\n", current_path.string());
+            return 1;
+        }
+        if (!hyper::create_branch(repository.value(), args[0])) {
+            std::cerr << std::format("error: could not create branch '{}'\n"
+                                     "hint: ensure the name is valid and unused, and that HEAD points to an existing commit\n", args[0]);
             return 1;
         }
         return 0;

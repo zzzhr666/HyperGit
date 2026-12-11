@@ -157,6 +157,7 @@ TEST(ReferenceTest, RejectsUnsafePathsAndMalformedReferenceContents) {
              std::filesystem::path("../outside"),
              std::filesystem::path("/absolute"),
              std::filesystem::path("refs") / ".." / "objects" / "object",
+             std::filesystem::path("refs") / "heads" / "feature\\invalid",
          }) {
         EXPECT_FALSE(
             repository.references().read(unsafe_path).has_value()
@@ -239,6 +240,10 @@ TEST(ReferenceTest, ReplacesExistingReferenceAndRejectsUnsafeTargets) {
     ));
     EXPECT_FALSE(repository.references().update(
         std::filesystem::path("/absolute"),
+        first_id
+    ));
+    EXPECT_FALSE(repository.references().update(
+        std::filesystem::path("refs") / "heads" / "feature\\invalid",
         first_id
     ));
     EXPECT_EQ(read_file(repository.metadata_dir / reference_path),

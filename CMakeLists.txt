@@ -64,6 +64,7 @@ set(HYPERGIT_SOURCES
         repository/work_tree_service.cpp
         repository/restore_service.cpp
         repository/restore_service.hpp
+        repository/branch_service.cpp
 )
 
 add_library(HyperGitCore STATIC

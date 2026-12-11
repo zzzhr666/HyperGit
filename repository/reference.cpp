@@ -17,7 +17,7 @@ namespace {
         }
         constexpr std::string_view prefix = "refs/";
         const auto reference_text = reference_path.generic_string();
-        return reference_text.starts_with(prefix);
+        return reference_text.starts_with(prefix) && reference_text.find('\\') == std::string::npos;
     }
 }
 
