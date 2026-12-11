@@ -16,10 +16,12 @@ HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当
 - 将 index 转换为嵌套 tree；
 - 基于 `HEAD` 符号引用和 branch ref 的线性提交；
 - 原子更新 index、ref 和配置文件；
-- `init`、`config --user`、`add`、`commit -m`、`log` 和 `status` 命令；
+- `init`、`config --user`、`add`、`commit -m`、`log`、`status` 和 `restore` 命令；
 - `status` 可显示已暂存、未暂存和未跟踪的普通文件。
+- `restore <path>...` 可将指定文件从 index 恢复到工作区；
+- `restore --staged <path>...` 可将指定路径从 `HEAD` 恢复到 index。
 
-当前尚未实现分支切换、工作区恢复、删除暂存项、远程仓库、合并和 Git
+当前尚未实现分支切换、远程仓库、合并和 Git
 兼容。
 
 ## 环境要求
@@ -96,6 +98,23 @@ hyperGit commit -m "Initial snapshot"
 hyperGit log
 ```
 
+撤销工作区中尚未暂存的文件修改：
+
+```bash
+hyperGit restore README.md
+```
+
+该命令以 index 中的 blob 覆盖指定工作区文件，不修改 index 或 `HEAD`。
+
+撤销指定文件的暂存修改：
+
+```bash
+hyperGit restore --staged README.md
+```
+
+该命令以 `HEAD` commit 中对应路径的内容更新 index，不修改工作区。若路径不在
+`HEAD` 中、但存在于 index，则会从 index 删除该路径。
+
 ## 数据模型
 
 ```text
@@ -103,12 +122,21 @@ hyperGit log
    │ add
    ▼
 index ──► blob objects
+   │ restore
+   ├──────────────► 工作区文件
+   │
    │ commit
    ▼
 tree object ──► commit object ──► refs/heads/main
                                       ▲
                                       │
                                      HEAD
+```
+
+`restore --staged` 的数据流则是：
+
+```text
+HEAD commit ──► tree object ──► index
 ```
 
 - `ObjectStore`：负责压缩、写入、读取和校验内容寻址对象；
