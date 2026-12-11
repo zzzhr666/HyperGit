@@ -795,3 +795,85 @@ TEST(CommandTest, RestoreRejectsInvalidInvocationWithoutModifyingFile) {
         );
     }
 }
+
+TEST(CommandTest, RestoreStagedSelectivelyRestoresIndexFromHeadWithoutChangingWorkTree) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    constexpr std::array committed = {
+        std::byte{'b'},
+        std::byte{'a'},
+        std::byte{'s'},
+        std::byte{'e'},
+    };
+    constexpr std::array staged = {
+        std::byte{'s'},
+        std::byte{'t'},
+        std::byte{'a'},
+        std::byte{'g'},
+        std::byte{'e'},
+        std::byte{'d'},
+    };
+    constexpr std::array work_tree = {
+        std::byte{'w'},
+        std::byte{'o'},
+        std::byte{'r'},
+        std::byte{'k'},
+    };
+    write_file(repository_path / "tracked.txt", committed);
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "initial",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    testing::internal::GetCapturedStdout();
+
+    write_file(repository_path / "tracked.txt", staged);
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    write_file(repository_path / "tracked.txt", work_tree);
+
+    const auto staged_index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(staged_index.has_value());
+    ASSERT_EQ(staged_index->entries.size(), 1U);
+    const auto staged_object_id = staged_index->entries.front().obj_id;
+    constexpr std::array<std::string_view, 1> missing_path_args = {"--staged"};
+    EXPECT_NE(hyper::command::dispatch("restore", missing_path_args), 0);
+
+    const auto preserved_index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(preserved_index.has_value());
+    ASSERT_EQ(preserved_index->entries.size(), 1U);
+    EXPECT_EQ(preserved_index->entries.front().obj_id, staged_object_id);
+
+    constexpr std::array<std::string_view, 2> restore_args = {
+        "--staged",
+        "tracked.txt",
+    };
+    ASSERT_EQ(hyper::command::dispatch("restore", restore_args), 0);
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    const auto object_id = hyper::ObjectId::from_digest(index->entries.front().obj_id);
+    ASSERT_TRUE(object_id.has_value());
+    EXPECT_EQ(
+        hyper::read_blob(repository->objects(), object_id.value()),
+        std::optional<std::vector<std::byte>>(
+            std::vector<std::byte>(committed.begin(), committed.end())
+        )
+    );
+    EXPECT_EQ(
+        read_file(repository_path / "tracked.txt"),
+        std::vector<std::byte>(work_tree.begin(), work_tree.end())
+    );
+}

@@ -19,6 +19,7 @@ Commands:
   commit -m <message>              Create a commit from the current index.
   log                              Show commit history.
   status                           Show staged, unstaged, and untracked changes.
+  restore [--staged] <path>...     Restore paths to the work tree or index.
 
 Options:
   -h, --help                     Show this help message.
@@ -31,7 +32,7 @@ HyperGit is a Git-inspired version control system for learning.
 
 int main(const int argc, char* argv[]) {
     if (argc < 2) {
-        std::cerr << "missing command\n";
+        std::cerr << "error: no command was provided\n";
         print_usage();
         return 1;
     }

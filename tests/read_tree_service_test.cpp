@@ -107,7 +107,7 @@ TEST(ReadTreeServiceTest, ReplacesIndexWithSortedFlattenedTreeSnapshot) {
     });
     ASSERT_TRUE(repository.index().update(std::array{make_entry("obsolete.txt", std::byte{0xFF})},{}));
 
-    ASSERT_TRUE(hyper::replace_index_from_tree(repository, root_tree_id));
+    ASSERT_TRUE(hyper::replace_index_from_tree(repository, root_tree_id,{}));
 
     const auto index = repository.index().read();
     ASSERT_TRUE(index.has_value());
@@ -136,11 +136,80 @@ TEST(ReadTreeServiceTest, ReplacesExistingIndexWithValidEmptyIndexForEmptyTree) 
     ASSERT_TRUE(empty_tree_id.has_value());
     ASSERT_TRUE(repository.index().update(std::array{make_entry("obsolete.txt", std::byte{0xFF})},{}));
 
-    ASSERT_TRUE(hyper::replace_index_from_tree(repository, empty_tree_id.value()));
+    ASSERT_TRUE(hyper::replace_index_from_tree(repository, empty_tree_id.value(),{}));
 
     const auto index = repository.index().read();
     ASSERT_TRUE(index.has_value());
     EXPECT_TRUE(index.value().entries.empty());
+}
+
+TEST(ReadTreeServiceTest, SelectivelyRestoresRequestedEntriesAndRemovesPathsAbsentFromTree) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(temporary_directory.path() / "repository");
+    const auto tree_blob_id = write_blob(repository.objects(), std::byte{'t'});
+    const auto staged_blob_id = write_blob(repository.objects(), std::byte{'s'});
+    const auto root_tree_id = write_tree(repository.objects(), {
+        {
+            .mode = hyper::TreeEntryMode::RegularBlob,
+            .name = "tracked.txt",
+            .object_id = tree_blob_id,
+        },
+    });
+    auto tracked_entry = make_entry("tracked.txt", std::byte{0x00});
+    tracked_entry.obj_id = staged_blob_id.data();
+    const auto removed_entry = make_entry("removed.txt", std::byte{0xBB});
+    const auto preserved_entry = make_entry("preserved.txt", std::byte{0xCC});
+    ASSERT_TRUE(repository.index().update(
+        std::array{tracked_entry, removed_entry, preserved_entry},
+        {}
+    ));
+    const std::array paths = {
+        std::filesystem::path("tracked.txt"),
+        std::filesystem::path("removed.txt"),
+    };
+
+    ASSERT_TRUE(hyper::replace_index_from_tree(repository, root_tree_id, paths));
+
+    const auto index = repository.index().read();
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index.value().entries.size(), 2U);
+    EXPECT_EQ(index.value().entries[0].path, "preserved.txt");
+    EXPECT_EQ(index.value().entries[0].obj_id, preserved_entry.obj_id);
+    EXPECT_EQ(index.value().entries[1].path, "tracked.txt");
+    EXPECT_EQ(index.value().entries[1].obj_id, tree_blob_id.data());
+    EXPECT_EQ(index.value().entries[1].mode, hyper::FileMode::Regular);
+    EXPECT_EQ(index.value().entries[1].modified_time_ns, 0);
+    EXPECT_EQ(index.value().entries[1].file_size, 0U);
+}
+
+TEST(ReadTreeServiceTest, SelectiveRestoreRejectsPathMissingFromBothTreeAndIndex) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(temporary_directory.path() / "repository");
+    const auto root_tree_id = write_tree(repository.objects(), {});
+    const auto existing_entry = make_entry("preserved.txt", std::byte{0xAA});
+    ASSERT_TRUE(repository.index().update(std::array{existing_entry}, {}));
+    const std::array paths = {std::filesystem::path("unknown.txt")};
+
+    EXPECT_FALSE(hyper::replace_index_from_tree(repository, root_tree_id, paths));
+
+    expect_preserved_index(repository, existing_entry);
+}
+
+TEST(ReadTreeServiceTest, SelectiveRestoreFailsWithoutExistingIndex) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(temporary_directory.path() / "repository");
+    const auto blob_id = write_blob(repository.objects(), std::byte{'b'});
+    const auto root_tree_id = write_tree(repository.objects(), {
+        {
+            .mode = hyper::TreeEntryMode::RegularBlob,
+            .name = "tracked.txt",
+            .object_id = blob_id,
+        },
+    });
+    const std::array paths = {std::filesystem::path("tracked.txt")};
+
+    EXPECT_FALSE(hyper::replace_index_from_tree(repository, root_tree_id, paths));
+    EXPECT_FALSE(repository.index().read().has_value());
 }
 
 TEST(ReadTreeServiceTest, RejectsMissingTreeWithoutReplacingExistingIndex) {
@@ -154,7 +223,7 @@ TEST(ReadTreeServiceTest, RejectsMissingTreeWithoutReplacingExistingIndex) {
     );
     ASSERT_TRUE(missing_tree_id.has_value());
 
-    EXPECT_FALSE(hyper::replace_index_from_tree(repository, missing_tree_id.value()));
+    EXPECT_FALSE(hyper::replace_index_from_tree(repository, missing_tree_id.value(),{}));
 
     expect_preserved_index(repository, existing_entry);
 }
@@ -166,7 +235,7 @@ TEST(ReadTreeServiceTest, RejectsBlobObjectWithoutReplacingExistingIndex) {
     ASSERT_TRUE(repository.index().update(std::array{existing_entry},{}));
     const auto blob_id = write_blob(repository.objects(), std::byte{'b'});
 
-    EXPECT_FALSE(hyper::replace_index_from_tree(repository, blob_id));
+    EXPECT_FALSE(hyper::replace_index_from_tree(repository, blob_id,{}));
 
     expect_preserved_index(repository, existing_entry);
 }
@@ -189,7 +258,7 @@ TEST(ReadTreeServiceTest, RejectsUnreadableNestedTreeWithoutReplacingExistingInd
         },
     });
 
-    EXPECT_FALSE(hyper::replace_index_from_tree(repository, root_tree_id));
+    EXPECT_FALSE(hyper::replace_index_from_tree(repository, root_tree_id,{}));
 
     expect_preserved_index(repository, existing_entry);
 }
