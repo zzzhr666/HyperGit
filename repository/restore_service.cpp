@@ -30,7 +30,11 @@ bool hyper::restore_paths_from_index(const Repository& repository, const std::sp
         }
     }
     for (const auto& entry : entries) {
-        if (!restore_work_tree_entry(repository.objects(), repository.work_tree, *entry)) {
+        const auto object_id = ObjectId::from_digest(entry->obj_id);
+        if (!object_id.has_value()) {
+            return false;
+        }
+        if (!restore_work_tree_file(repository.objects(), repository.work_tree, entry->path, entry->mode, object_id.value())) {
             return false;
         }
     }

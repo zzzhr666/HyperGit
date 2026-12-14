@@ -16,14 +16,15 @@ HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当
 - 将 index 转换为嵌套 tree；
 - 基于 `HEAD` 符号引用和 branch ref 的线性提交；
 - 原子更新 index、ref 和配置文件；
-- `init`、`config --user`、`add`、`commit -m`、`log`、`status`、`restore` 和 `branch` 命令；
+- `init`、`config --user`、`add`、`commit -m`、`log`、`status`、`restore`、`branch` 和 `switch` 命令；
 - `status` 可显示已暂存、未暂存和未跟踪的普通文件。
 - `restore <path>...` 可将指定文件从 index 恢复到工作区；
 - `restore --staged <path>...` 可将指定路径从 `HEAD` 恢复到 index。
 - `branch <name>` 可从当前 `HEAD` 创建新的 branch ref。
+- `switch <branch>` 可切换到已有本地分支，并使工作区与 index 匹配目标提交。
+- `switch -c <name>` 可从当前 `HEAD` 创建并切换到新分支。
 
-当前尚未实现分支切换、远程仓库、合并和 Git
-兼容。
+当前尚未实现远程仓库、合并和 Git 兼容。
 
 ## 环境要求
 
@@ -100,8 +101,27 @@ hyperGit branch feature
 ```
 
 该命令创建 `refs/heads/feature` 并令其指向当前 `HEAD` commit；它不会切换
-`HEAD`、index 或工作区。当前版本尚未支持 `switch`，因此后续 commit 仍会更新当前
-分支。
+`HEAD`、index 或工作区。
+
+切换到已有分支：
+
+```bash
+hyperGit switch feature
+```
+
+该命令要求当前已跟踪文件和 index 都没有改动。它会将工作区和 index 替换为目标
+branch 当前 commit 的 tree，并让 `HEAD` 指向目标 branch。与目标 tree 无关的未跟踪
+文件会保留；若未跟踪文件或目录会阻挡目标文件写入，切换会失败且不修改仓库状态。
+
+创建并立即切换到新分支：
+
+```bash
+hyperGit switch -c experiment
+```
+
+若当前 `HEAD` 已指向提交，新 branch 会从该提交创建；若当前是 unborn branch，
+该命令只会让 `HEAD` 改为指向新的 unborn branch。两种情况都不改变工作区或 index，
+因此当前的本地修改会保留。
 
 查看线性提交历史：
 
@@ -168,7 +188,7 @@ HEAD commit ──► tree object ──► index
 | 平台抽象     | 包含大量平台相关实现     | 优先使用 C++ 标准库与 `std::filesystem` |
 | index        | Git index 格式           | 自定义、带 SHA-256 校验的格式           |
 | 仓库兼容     | 与 Git 工具链兼容        | 不兼容 Git 仓库                         |
-| 当前提交模型 | 完整 DAG、分支和合并     | 可创建 branch ref；仅当前 HEAD branch 可提交，暂不支持切换或合并 |
+| 当前提交模型 | 完整 DAG、分支和合并     | 支持创建和切换本地 branch；暂不支持合并 |
 
 ## 设计原则
 

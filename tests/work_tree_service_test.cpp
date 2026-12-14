@@ -14,6 +14,7 @@
 #include "index/cache.hpp"
 #include "object/blob.hpp"
 #include "object/tree.hpp"
+#include "repository/repository.hpp"
 #include "storage/object_store.hpp"
 
 namespace {
@@ -60,9 +61,16 @@ std::vector<std::byte> read_file(const std::filesystem::path& path) {
     return content;
 }
 
-hyper::CacheEntry make_entry(const std::filesystem::path& path, const hyper::ObjectId& object_id, const hyper::FileMode mode = hyper::FileMode::Regular) {
+hyper::Repository initialize_repository(const std::filesystem::path& work_tree) {
+    EXPECT_TRUE(hyper::init_repository(work_tree));
+    const auto repository = hyper::find_repository(work_tree);
+    EXPECT_TRUE(repository.has_value());
+    return repository.value();
+}
+
+hyper::CacheEntry make_cache_entry(const std::filesystem::path& path, const hyper::ObjectId& object_id) {
     return {
-        .mode = mode,
+        .mode = hyper::FileMode::Regular,
         .obj_id = object_id.data(),
         .path = path,
     };
@@ -83,7 +91,7 @@ TEST(WorkTreeServiceTest, RestoresBinaryBlobIntoMissingNestedDirectories) {
     const auto object_id = hyper::write_blob(object_store, content);
     ASSERT_TRUE(object_id.has_value());
 
-    ASSERT_TRUE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("src/assets/data.bin", object_id.value())));
+    ASSERT_TRUE(hyper::restore_work_tree_file(object_store, work_tree, "src/assets/data.bin", hyper::FileMode::Regular, object_id.value()));
 
     const auto restored_path = work_tree / "src" / "assets" / "data.bin";
     ASSERT_TRUE(std::filesystem::is_regular_file(restored_path));
@@ -102,9 +110,66 @@ TEST(WorkTreeServiceTest, ReplacesExistingRegularFileWithBlobContent) {
     const auto object_id = hyper::write_blob(object_store, new_content);
     ASSERT_TRUE(object_id.has_value());
 
-    ASSERT_TRUE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("file.txt", object_id.value())));
+    ASSERT_TRUE(hyper::restore_work_tree_file(object_store, work_tree, "file.txt", hyper::FileMode::Regular, object_id.value()));
 
     EXPECT_EQ(read_file(target), std::vector<std::byte>(new_content.begin(), new_content.end()));
+}
+
+TEST(WorkTreeServiceTest, ReplacesTrackedFileWithDirectoryContainingTargetFile) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(temporary_directory.path() / "repository");
+    constexpr std::array old_content = {std::byte{'o'}};
+    constexpr std::array target_content = {std::byte{'t'}};
+    write_file(repository.work_tree / "node", old_content);
+    const auto old_id = hyper::write_blob(repository.objects(), old_content);
+    const auto target_id = hyper::write_blob(repository.objects(), target_content);
+    ASSERT_TRUE(old_id.has_value());
+    ASSERT_TRUE(target_id.has_value());
+    const std::array current_entries = {make_cache_entry("node", old_id.value())};
+    const std::array target_entries = {
+        hyper::TreeSnapshotEntry{
+            .path = std::filesystem::path{"node"} / "child.txt",
+            .mode = hyper::TreeEntryMode::RegularBlob,
+            .object_id = target_id.value(),
+        },
+    };
+
+    ASSERT_TRUE(hyper::replace_work_tree_from_snapshot(repository, current_entries, target_entries));
+
+    EXPECT_TRUE(std::filesystem::is_directory(repository.work_tree / "node"));
+    EXPECT_EQ(
+        read_file(repository.work_tree / "node" / "child.txt"),
+        std::vector<std::byte>(target_content.begin(), target_content.end())
+    );
+}
+
+TEST(WorkTreeServiceTest, ReplacesTrackedDirectoryWithTargetFile) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialize_repository(temporary_directory.path() / "repository");
+    constexpr std::array old_content = {std::byte{'o'}};
+    constexpr std::array target_content = {std::byte{'t'}};
+    ASSERT_TRUE(std::filesystem::create_directory(repository.work_tree / "node"));
+    write_file(repository.work_tree / "node" / "child.txt", old_content);
+    const auto old_id = hyper::write_blob(repository.objects(), old_content);
+    const auto target_id = hyper::write_blob(repository.objects(), target_content);
+    ASSERT_TRUE(old_id.has_value());
+    ASSERT_TRUE(target_id.has_value());
+    const std::array current_entries = {make_cache_entry("node/child.txt", old_id.value())};
+    const std::array target_entries = {
+        hyper::TreeSnapshotEntry{
+            .path = "node",
+            .mode = hyper::TreeEntryMode::RegularBlob,
+            .object_id = target_id.value(),
+        },
+    };
+
+    ASSERT_TRUE(hyper::replace_work_tree_from_snapshot(repository, current_entries, target_entries));
+
+    EXPECT_TRUE(std::filesystem::is_regular_file(repository.work_tree / "node"));
+    EXPECT_EQ(
+        read_file(repository.work_tree / "node"),
+        std::vector<std::byte>(target_content.begin(), target_content.end())
+    );
 }
 
 TEST(WorkTreeServiceTest, RestoresEmptyBlobAsEmptyFile) {
@@ -115,7 +180,7 @@ TEST(WorkTreeServiceTest, RestoresEmptyBlobAsEmptyFile) {
     const auto object_id = hyper::write_blob(object_store, empty_content);
     ASSERT_TRUE(object_id.has_value());
 
-    ASSERT_TRUE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("empty.txt", object_id.value())));
+    ASSERT_TRUE(hyper::restore_work_tree_file(object_store, work_tree, "empty.txt", hyper::FileMode::Regular, object_id.value()));
 
     const auto restored_path = work_tree / "empty.txt";
     ASSERT_TRUE(std::filesystem::is_regular_file(restored_path));
@@ -136,7 +201,7 @@ TEST(WorkTreeServiceTest, DoesNotModifyExistingFileWhenBlobCannotBeRead) {
     );
     ASSERT_TRUE(missing_id.has_value());
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("preserved.txt", missing_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "preserved.txt", hyper::FileMode::Regular, missing_id.value()));
 
     EXPECT_EQ(read_file(target), std::vector<std::byte>(old_content.begin(), old_content.end()));
 }
@@ -153,7 +218,7 @@ TEST(WorkTreeServiceTest, DoesNotModifyExistingFileWhenObjectIsNotBlob) {
     const auto tree_id = hyper::write_tree(object_store, tree);
     ASSERT_TRUE(tree_id.has_value());
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("preserved.txt", tree_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "preserved.txt", hyper::FileMode::Regular, tree_id.value()));
 
     EXPECT_EQ(read_file(target), std::vector<std::byte>(old_content.begin(), old_content.end()));
 }
@@ -166,10 +231,10 @@ TEST(WorkTreeServiceTest, RejectsUnsafePathsWithoutWritingOutsideWorkTreeOrMetad
     const auto object_id = hyper::write_blob(object_store, std::array{std::byte{'x'}});
     ASSERT_TRUE(object_id.has_value());
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry({}, object_id.value())));
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("/absolute.txt", object_id.value())));
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("../outside.txt", object_id.value())));
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry(".hypergit/internal", object_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, {}, hyper::FileMode::Regular, object_id.value()));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "/absolute.txt", hyper::FileMode::Regular, object_id.value()));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "../outside.txt", hyper::FileMode::Regular, object_id.value()));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, ".hypergit/internal", hyper::FileMode::Regular, object_id.value()));
 
     EXPECT_FALSE(std::filesystem::exists(temporary_directory.path() / "outside.txt"));
     EXPECT_FALSE(std::filesystem::exists(work_tree / "absolute.txt"));
@@ -184,7 +249,7 @@ TEST(WorkTreeServiceTest, RejectsDirectoryAndSymbolicLinkTargets) {
     const auto object_id = hyper::write_blob(object_store, std::array{std::byte{'x'}});
     ASSERT_TRUE(object_id.has_value());
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("directory", object_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "directory", hyper::FileMode::Regular, object_id.value()));
 
     const auto outside_file = temporary_directory.path() / "outside.txt";
     write_file(outside_file, std::array{std::byte{'o'}});
@@ -194,7 +259,7 @@ TEST(WorkTreeServiceTest, RejectsDirectoryAndSymbolicLinkTargets) {
         GTEST_SKIP() << "symbolic links are unavailable: " << error.message();
     }
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("link.txt", object_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "link.txt", hyper::FileMode::Regular, object_id.value()));
     EXPECT_EQ(read_file(outside_file), std::vector{std::byte{'o'}});
 }
 
@@ -214,7 +279,7 @@ TEST(WorkTreeServiceTest, RejectsSymbolicLinkInParentPath) {
         GTEST_SKIP() << "symbolic links are unavailable: " << error.message();
     }
 
-    EXPECT_FALSE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("linked-directory/file.txt", object_id.value())));
+    EXPECT_FALSE(hyper::restore_work_tree_file(object_store, work_tree, "linked-directory/file.txt", hyper::FileMode::Regular, object_id.value()));
     EXPECT_FALSE(std::filesystem::exists(outside_directory / "file.txt"));
 }
 
@@ -226,7 +291,7 @@ TEST(WorkTreeServiceTest, RestoresExecutablePermissionForExecutableEntry) {
     const auto object_id = hyper::write_blob(object_store, std::array{std::byte{'x'}});
     ASSERT_TRUE(object_id.has_value());
 
-    ASSERT_TRUE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("script", object_id.value(), hyper::FileMode::Executable)));
+    ASSERT_TRUE(hyper::restore_work_tree_file(object_store, work_tree, "script", hyper::FileMode::Executable, object_id.value()));
 
     std::error_code error;
     const auto permissions = std::filesystem::status(work_tree / "script", error).permissions();
@@ -247,7 +312,7 @@ TEST(WorkTreeServiceTest, RemovesExecutablePermissionForRegularEntry) {
     const hyper::ObjectStore object_store{temporary_directory.path() / "objects"};
     const auto object_id = hyper::write_blob(object_store, std::array{std::byte{'r'}});
     ASSERT_TRUE(object_id.has_value());
-    ASSERT_TRUE(hyper::restore_work_tree_entry(object_store, work_tree, make_entry("script", object_id.value())));
+    ASSERT_TRUE(hyper::restore_work_tree_file(object_store, work_tree, "script", hyper::FileMode::Regular, object_id.value()));
 
     const auto permissions = std::filesystem::status(target, error).permissions();
     ASSERT_FALSE(error);

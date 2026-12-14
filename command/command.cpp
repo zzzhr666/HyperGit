@@ -16,6 +16,7 @@
 #include "repository/repository.hpp"
 #include "repository/restore_service.hpp"
 #include "repository/status_service.hpp"
+#include "repository/switch_service.hpp"
 
 namespace {
     using Handler = int (*)(std::span<const std::string_view> args);
@@ -33,6 +34,7 @@ namespace {
     int run_config(std::span<const std::string_view> args);
     int run_restore(std::span<const std::string_view> args);
     int run_branch(std::span<const std::string_view> args);
+    int run_switch(std::span<const std::string_view> args);
 
 
     constexpr std::array Commands = {
@@ -44,6 +46,7 @@ namespace {
         CommandEntry{.name = "config", .handler = run_config},
         CommandEntry{.name = "restore", .handler = run_restore},
         CommandEntry{.name = "branch", .handler = run_branch},
+        CommandEntry{.name = "switch", .handler = run_switch},
     };
 
     void print_commit_record(const hyper::CommitRecord& record) {
@@ -429,6 +432,50 @@ namespace {
                                      "hint: ensure the name is valid and unused, and that HEAD points to an existing commit\n", args[0]);
             return 1;
         }
+        return 0;
+    }
+
+    int run_switch(const std::span<const std::string_view> args) {
+        if (args.empty()) {
+            std::cerr << "error: 'switch' requires a branch name or '-c <new-branch>'\n"
+                "usage: hyperGit switch <branch>\n"
+                "       hyperGit switch -c <new-branch>\n";
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("error: could not determine the current working directory: {}\n", ec.message());
+            return 1;
+        }
+        const auto repository = hyper::find_repository(current_path);
+        if (!repository.has_value()) {
+            std::cerr << std::format("error: no HyperGit repository found from '{}'\n"
+                                     "hint: run 'hyperGit init' to create one\n", current_path.string());
+            return 1;
+        }
+        if (args.size() == 1) {
+            if (!hyper::switch_branch(repository.value(), args[0])) {
+                std::cerr << std::format("error: could not switch to branch '{}'\n"
+                                         "hint: ensure the branch exists, tracked files and the index are clean, and no untracked path conflicts with the target branch\n",
+                                         args[0]);
+                return 1;
+            }
+            std::cout << std::format("switched to branch '{}'\n",args[0]);
+            return 0;
+        }
+        if (args.size() != 2 || args.front() != "-c") {
+            std::cerr << "error: invalid 'switch' arguments\n"
+                "usage: hyperGit switch <branch>\n"
+                "       hyperGit switch -c <new-branch>\n";
+            return 1;
+        }
+        if (!hyper::create_and_switch_branch(repository.value(), args[1])) {
+            std::cerr << std::format("error: could not create and switch to branch '{}'\n"
+                                     "hint: ensure the name is valid and unused, and that HEAD is valid\n", args[1]);
+            return 1;
+        }
+        std::cout << std::format("created and switched to branch '{}'\n",args[1]);
         return 0;
     }
 }

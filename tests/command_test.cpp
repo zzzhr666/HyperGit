@@ -973,3 +973,178 @@ TEST(CommandTest, BranchRejectsDuplicateUnbornHeadAndInvalidNameWithoutWritingRe
         EXPECT_EQ(branch_after_duplicate->object_id, original_branch->object_id);
     }
 }
+
+TEST(CommandTest, SwitchChangesHeadAndRestoresTheTargetBranchSnapshot) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    constexpr std::array feature_content = {
+        std::byte{'f'},
+        std::byte{'e'},
+        std::byte{'a'},
+        std::byte{'t'},
+        std::byte{'u'},
+        std::byte{'r'},
+        std::byte{'e'},
+    };
+    constexpr std::array main_content = {
+        std::byte{'m'},
+        std::byte{'a'},
+        std::byte{'i'},
+        std::byte{'n'},
+    };
+    write_file(repository_path / "tracked.txt", feature_content);
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "initial",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> branch_args = {"feature"};
+    ASSERT_EQ(hyper::command::dispatch("branch", branch_args), 0);
+
+    write_file(repository_path / "tracked.txt", main_content);
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> switch_args = {"feature"};
+    ASSERT_EQ(hyper::command::dispatch("switch", switch_args), 0);
+
+    const auto head_path = repository->references().read_head();
+    ASSERT_TRUE(head_path.has_value());
+    EXPECT_EQ(head_path.value(), std::filesystem::path("refs/heads/feature"));
+    EXPECT_EQ(
+        read_file(repository_path / "tracked.txt"),
+        std::vector<std::byte>(feature_content.begin(), feature_content.end())
+    );
+}
+
+TEST(CommandTest, SwitchRejectsInvalidArgumentsMissingBranchAndInvocationOutsideRepository) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    {
+        CurrentDirectoryGuard current_directory_guard(repository_path);
+        const std::span<const std::string_view> no_args;
+        EXPECT_NE(hyper::command::dispatch("switch", no_args), 0);
+
+        constexpr std::array<std::string_view, 2> too_many_args = {
+            "first",
+            "second",
+        };
+        EXPECT_NE(hyper::command::dispatch("switch", too_many_args), 0);
+
+        constexpr std::array<std::string_view, 1> missing_branch_args = {
+            "missing",
+        };
+        EXPECT_NE(hyper::command::dispatch("switch", missing_branch_args), 0);
+
+        const auto repository = hyper::find_repository(repository_path);
+        ASSERT_TRUE(repository.has_value());
+        const auto head_path = repository->references().read_head();
+        ASSERT_TRUE(head_path.has_value());
+        EXPECT_EQ(head_path.value(), std::filesystem::path("refs/heads/main"));
+    }
+
+    {
+        CurrentDirectoryGuard current_directory_guard(temporary_directory.path());
+        constexpr std::array<std::string_view, 1> switch_args = {"main"};
+        EXPECT_NE(hyper::command::dispatch("switch", switch_args), 0);
+    }
+}
+
+TEST(CommandTest, SwitchCreateOptionCreatesBranchAtCurrentHeadAndPreservesWorkingTreeChanges) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    constexpr std::array committed_content = {
+        std::byte{'b'},
+        std::byte{'a'},
+        std::byte{'s'},
+        std::byte{'e'},
+    };
+    constexpr std::array local_content = {
+        std::byte{'l'},
+        std::byte{'o'},
+        std::byte{'c'},
+        std::byte{'a'},
+        std::byte{'l'},
+    };
+    write_file(repository_path / "tracked.txt", committed_content);
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"tracked.txt"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    constexpr std::array<std::string_view, 2> commit_args = {
+        "-m",
+        "initial",
+    };
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", commit_args), 0);
+    testing::internal::GetCapturedStdout();
+
+    const auto main_head = repository->references().read("refs/heads/main");
+    ASSERT_TRUE(main_head.has_value());
+    ASSERT_TRUE(main_head->object_id.has_value());
+    write_file(repository_path / "tracked.txt", local_content);
+
+    constexpr std::array<std::string_view, 2> switch_args = {
+        "-c",
+        "feature",
+    };
+    ASSERT_EQ(hyper::command::dispatch("switch", switch_args), 0);
+
+    const auto head_path = repository->references().read_head();
+    ASSERT_TRUE(head_path.has_value());
+    EXPECT_EQ(head_path.value(), std::filesystem::path("refs/heads/feature"));
+    const auto feature_head = repository->references().read("refs/heads/feature");
+    ASSERT_TRUE(feature_head.has_value());
+    EXPECT_EQ(feature_head->object_id, main_head->object_id);
+    EXPECT_EQ(
+        read_file(repository_path / "tracked.txt"),
+        std::vector<std::byte>(local_content.begin(), local_content.end())
+    );
+}
+
+TEST(CommandTest, SwitchCreateOptionCreatesAndSwitchesToUnbornBranch) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 2> switch_args = {
+        "-c",
+        "feature",
+    };
+    ASSERT_EQ(hyper::command::dispatch("switch", switch_args), 0);
+
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    const auto head_path = repository->references().read_head();
+    ASSERT_TRUE(head_path.has_value());
+    EXPECT_EQ(head_path.value(), std::filesystem::path("refs/heads/feature"));
+    EXPECT_FALSE(std::filesystem::exists(
+        repository->metadata_dir / "refs" / "heads" / "feature"
+    ));
+}

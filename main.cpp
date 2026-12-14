@@ -21,10 +21,12 @@ Commands:
   status                           Show staged, unstaged, and untracked changes.
   restore [--staged] <path>...     Restore paths to the work tree or index.
   branch <name>                    Create a branch at the current HEAD.
+  switch <branch>                  Switch to an existing local branch.
+  switch -c <new-branch>           Create and switch to a new local branch.
 
 Options:
-  -h, --help                     Show this help message.
-  -v, --version                  Show HyperGit version information.
+  -h, --help                       Show this help message.
+  -v, --version                    Show HyperGit version information.
 
 HyperGit is a Git-inspired version control system for learning.
 )";

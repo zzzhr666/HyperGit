@@ -99,6 +99,36 @@ TEST(ReferenceTest, ReadsCanonicalSymbolicHeadReference) {
     EXPECT_EQ(*reference, std::filesystem::path("refs") / "heads" / "main");
 }
 
+TEST(ReferenceTest, WritesCanonicalLocalBranchHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    const auto reference_path = std::filesystem::path("refs") / "heads" / "feature";
+
+    ASSERT_TRUE(repository.references().write_head(reference_path));
+
+    EXPECT_EQ(read_file(repository.metadata_dir / "HEAD"), "ref: refs/heads/feature\n");
+    EXPECT_EQ(repository.references().read_head(), std::optional{reference_path});
+}
+
+TEST(ReferenceTest, RejectsInvalidHeadTargetsWithoutReplacingExistingHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    const auto head_path = repository.metadata_dir / "HEAD";
+    const auto original_content = read_file(head_path);
+
+    for (const auto& invalid_path : {
+             std::filesystem::path("feature"),
+             std::filesystem::path("refs") / "tags" / "v1",
+             std::filesystem::path("refs") / "heads",
+             std::filesystem::path("refs") / "heads" / "feature\\invalid",
+             std::filesystem::path("refs") / "heads" / "feature\ninvalid",
+             std::filesystem::path("refs") / "heads" / ".." / "objects",
+         }) {
+        EXPECT_FALSE(repository.references().write_head(invalid_path));
+        EXPECT_EQ(read_file(head_path), original_content);
+    }
+}
+
 TEST(ReferenceTest, RejectsMissingMalformedAndUnsafeHead) {
     TemporaryDirectory temporary_directory;
     const auto repository = initialized_repository(temporary_directory.path());

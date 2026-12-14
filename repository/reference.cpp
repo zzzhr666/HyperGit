@@ -17,7 +17,16 @@ namespace {
         }
         constexpr std::string_view prefix = "refs/";
         const auto reference_text = reference_path.generic_string();
-        return reference_text.starts_with(prefix) && reference_text.find('\\') == std::string::npos;
+        return reference_text.starts_with(prefix) && reference_text.size() > prefix.size() &&
+            !reference_path.filename().empty() && reference_text.find('\\') == std::string::npos &&
+            reference_text.find('\r') == std::string::npos && reference_text.find('\n') == std::string::npos;
+    }
+
+    bool is_local_branch_reference_path(const std::filesystem::path& reference_path) {
+        constexpr std::string_view prefix = "refs/heads/";
+        const auto reference_text = reference_path.generic_string();
+        return is_valid_reference_path(reference_path) &&
+            reference_text.starts_with(prefix) && reference_text.size() > prefix.size();
     }
 }
 
@@ -61,23 +70,9 @@ std::optional<std::filesystem::path> hyper::ReferenceStore::read_head() const {
         return std::nullopt;
     }
     const auto ref_text = std::string_view{content}.substr(prefix.size(), content.size() - prefix.size() - 1);
-    if (ref_text.empty() || ref_text.find('\n') != std::string_view::npos || ref_text.find('\r') != std::string_view::npos) {
-        return std::nullopt;
-    }
-    if (ref_text.find('\\') != std::string_view::npos) {
-        return std::nullopt;
-    }
-    if (constexpr std::string_view heads_prefix = "refs/heads/"; !ref_text.starts_with(heads_prefix)) {
-        return std::nullopt;
-    }
     std::filesystem::path ref_path(ref_text);
-    if (ref_path.is_absolute()) {
+    if (!is_local_branch_reference_path(ref_path)) {
         return std::nullopt;
-    }
-    for (const auto& component : ref_path) {
-        if (component.empty() || component == "." || component == "..") {
-            return std::nullopt;
-        }
     }
     return ref_path;
 }
@@ -163,5 +158,35 @@ bool hyper::ReferenceStore::update(const std::filesystem::path& reference_path, 
         return false;
     }
     tmp_file_guard.release();
+    return true;
+}
+
+bool hyper::ReferenceStore::write_head(const std::filesystem::path& reference_path) const {
+    if (!is_local_branch_reference_path(reference_path)) {
+        return false;
+    }
+    auto head_path = metadata_dir_ / HEADFileName;
+    auto tmp_path = generate_temp_path(head_path);
+    if (!tmp_path.has_value()) {
+        return false;
+    }
+    TempFileGuard guard(tmp_path.value());
+    std::ofstream tmp_file(tmp_path.value(), std::ios::binary);
+    if (!tmp_file.is_open()) {
+        return false;
+    }
+    auto content = "ref: " + reference_path.generic_string() + "\n";
+    tmp_file.write(content.data(), content.size());
+    tmp_file.flush();
+    tmp_file.close();
+    if (!tmp_file.good()) {
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp_path.value(), head_path, ec);
+    if (ec) {
+        return false;
+    }
+    guard.release();
     return true;
 }

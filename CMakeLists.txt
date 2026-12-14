@@ -65,6 +65,7 @@ set(HYPERGIT_SOURCES
         repository/restore_service.cpp
         repository/restore_service.hpp
         repository/branch_service.cpp
+        repository/switch_service.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -112,6 +113,7 @@ add_executable(HyperGitTests
         tests/read_tree_service_test.cpp
         tests/work_tree_service_test.cpp
         tests/restore_service_test.cpp
+        tests/switch_service_test.cpp
         tests/repository_discovery_test.cpp
         tests/repository_path_test.cpp
         tests/staging_test.cpp
