@@ -915,6 +915,52 @@ TEST(CommandTest, BranchCreatesReferenceAtCurrentHeadWithoutChangingHead) {
     EXPECT_EQ(branch->object_id, head->object_id);
 }
 
+TEST(CommandTest, BranchListsLocalBranchesAndMarksTheCurrentBranch) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    const auto main_id = hyper::ObjectId::from_hex(
+        "11111111111111111111111111111111"
+        "11111111111111111111111111111111"
+    );
+    const auto feature_id = hyper::ObjectId::from_hex(
+        "22222222222222222222222222222222"
+        "22222222222222222222222222222222"
+    );
+    ASSERT_TRUE(main_id.has_value());
+    ASSERT_TRUE(feature_id.has_value());
+    ASSERT_TRUE(repository.value().references().update("refs/heads/main", main_id.value()));
+    ASSERT_TRUE(repository.value().references().update("refs/heads/feature", feature_id.value()));
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    const std::span<const std::string_view> list_args;
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("branch", list_args), 0);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "   feature\n-> main\n");
+
+    ASSERT_TRUE(repository.value().references().write_head("refs/heads/feature"));
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("branch", list_args), 0);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "-> feature\n   main\n");
+}
+
+TEST(CommandTest, BranchRejectsMoreThanOneBranchName) {
+    constexpr std::array<std::string_view, 2> branch_args = {
+        "feature",
+        "topic",
+    };
+
+    testing::internal::CaptureStderr();
+    EXPECT_NE(hyper::command::dispatch("branch", branch_args), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStderr(),
+        "error: 'branch' accepts at most one branch name\n"
+        "usage: hyperGit branch [<name>]\n"
+    );
+}
+
 TEST(CommandTest, BranchRejectsDuplicateUnbornHeadAndInvalidNameWithoutWritingReference) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";

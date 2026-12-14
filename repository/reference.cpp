@@ -1,5 +1,6 @@
 #include "reference.hpp"
 
+#include <algorithm>
 #include <fstream>
 
 #include "repository.hpp"
@@ -75,6 +76,64 @@ std::optional<std::filesystem::path> hyper::ReferenceStore::read_head() const {
         return std::nullopt;
     }
     return ref_path;
+}
+
+std::optional<std::vector<hyper::LocalBranch>> hyper::ReferenceStore::list_local_branches() const {
+    const auto ref_heads_path = metadata_dir_ / "refs" / "heads";
+    const auto head_path = read_head();
+    if (!head_path.has_value()) {
+        return std::nullopt;
+    }
+    const auto head_branch = head_path->lexically_relative(std::filesystem::path{"refs"} / "heads");
+    std::error_code ec;
+
+    const bool exists = std::filesystem::exists(ref_heads_path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    if (!exists) {
+        return std::vector{
+            LocalBranch{
+                .name = head_branch,
+                .is_current = true
+            }
+        };
+    }
+    if (!std::filesystem::is_directory(ref_heads_path, ec) || ec) {
+        return std::nullopt;
+    }
+    std::vector<std::filesystem::path> branch_paths;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(ref_heads_path, ec)) {
+        if (ec) {
+            return std::nullopt;
+        }
+        if (entry.is_regular_file(ec)) {
+            if (ec) {
+                return std::nullopt;
+            }
+            if (ec) {
+                return std::nullopt;
+            }
+            branch_paths.emplace_back(entry.path().lexically_relative(ref_heads_path));
+        }
+    }
+    std::ranges::sort(branch_paths);
+    std::vector<LocalBranch> local_branches;
+    local_branches.reserve(branch_paths.size());
+    for (auto& branch : branch_paths) {
+        local_branches.emplace_back(branch);
+    }
+    if (const auto it = std::ranges::lower_bound(local_branches, head_branch, {}, &LocalBranch::name);
+        it != local_branches.end() && it->name == head_branch) {
+        it->is_current = true;
+    } else {
+        local_branches.insert(it, LocalBranch{
+                                  .name = std::move(head_branch),
+                                  .is_current = true,
+                              });
+    }
+
+    return local_branches;
 }
 
 std::optional<hyper::ReferenceValue> hyper::ReferenceStore::read(const std::filesystem::path& reference_path) const {

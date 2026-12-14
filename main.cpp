@@ -20,7 +20,7 @@ Commands:
   log                              Show commit history.
   status                           Show staged, unstaged, and untracked changes.
   restore [--staged] <path>...     Restore paths to the work tree or index.
-  branch <name>                    Create a branch at the current HEAD.
+  branch [<name>]                  List local branches or create one at the current HEAD.
   switch <branch>                  Switch to an existing local branch.
   switch -c <new-branch>           Create and switch to a new local branch.
 

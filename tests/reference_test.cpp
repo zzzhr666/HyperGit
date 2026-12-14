@@ -179,6 +179,59 @@ TEST(ReferenceTest, ReadsUnbornAndResolvedReferences) {
     EXPECT_EQ(*resolved->object_id, expected_id);
 }
 
+TEST(ReferenceTest, ListsLocalBranchesInLexicographicOrderAndMarksCurrentBranch) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    const auto first_id = object_id_from_hex(
+        "11111111111111111111111111111111"
+        "11111111111111111111111111111111"
+    );
+    const auto second_id = object_id_from_hex(
+        "22222222222222222222222222222222"
+        "22222222222222222222222222222222"
+    );
+    const auto third_id = object_id_from_hex(
+        "33333333333333333333333333333333"
+        "33333333333333333333333333333333"
+    );
+
+    ASSERT_TRUE(repository.references().update("refs/heads/zeta", first_id));
+    ASSERT_TRUE(repository.references().update("refs/heads/feature", second_id));
+    ASSERT_TRUE(repository.references().update("refs/heads/topic/ui", third_id));
+
+    const auto branches = repository.references().list_local_branches();
+
+    ASSERT_TRUE(branches.has_value());
+    const auto& listed_branches = branches.value();
+    ASSERT_EQ(listed_branches.size(), 4U);
+    EXPECT_EQ(listed_branches.at(0).name, std::filesystem::path("feature"));
+    EXPECT_FALSE(listed_branches.at(0).is_current);
+    EXPECT_EQ(listed_branches.at(1).name, std::filesystem::path("main"));
+    EXPECT_TRUE(listed_branches.at(1).is_current);
+    EXPECT_EQ(listed_branches.at(2).name, std::filesystem::path("topic/ui"));
+    EXPECT_FALSE(listed_branches.at(2).is_current);
+    EXPECT_EQ(listed_branches.at(3).name, std::filesystem::path("zeta"));
+    EXPECT_FALSE(listed_branches.at(3).is_current);
+}
+
+TEST(ReferenceTest, ListsCurrentBranchOnlyOnceWhenItsReferenceExists) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    const auto main_id = object_id_from_hex(
+        "44444444444444444444444444444444"
+        "44444444444444444444444444444444"
+    );
+    ASSERT_TRUE(repository.references().update("refs/heads/main", main_id));
+
+    const auto branches = repository.references().list_local_branches();
+
+    ASSERT_TRUE(branches.has_value());
+    const auto& listed_branches = branches.value();
+    ASSERT_EQ(listed_branches.size(), 1U);
+    EXPECT_EQ(listed_branches.front().name, std::filesystem::path("main"));
+    EXPECT_TRUE(listed_branches.front().is_current);
+}
+
 TEST(ReferenceTest, RejectsUnsafePathsAndMalformedReferenceContents) {
     TemporaryDirectory temporary_directory;
     const auto repository = initialized_repository(temporary_directory.path());

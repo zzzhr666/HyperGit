@@ -3,5 +3,5 @@
 
 namespace hyper {
     struct Repository;
-    bool create_branch(const Repository& repository,std::string_view name);
+    bool create_branch(const Repository& repository, std::string_view name);
 }

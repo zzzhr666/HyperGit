@@ -410,9 +410,11 @@ namespace {
     }
 
     int run_branch(std::span<const std::string_view> args) {
-        if (args.size() != 1) { // FIXME 后续可以空参数列出本地分支
-            std::cerr << "error: 'branch' requires exactly one branch name\n"
-                "usage: hyperGit branch <name>\n";
+        constexpr std::string_view current_mark = "-> ";
+        constexpr std::string_view default_mark = "   ";
+        if (args.size() > 1) {
+            std::cerr << "error: 'branch' accepts at most one branch name\n"
+                "usage: hyperGit branch [<name>]\n";
             return 1;
         }
         std::error_code ec;
@@ -426,6 +428,19 @@ namespace {
             std::cerr << std::format("error: no HyperGit repository found from '{}'\n"
                                      "hint: run 'hyperGit init' to create one\n", current_path.string());
             return 1;
+        }
+        if (args.empty()) {
+            auto branches_opt = repository->references().list_local_branches();
+            if (!branches_opt.has_value()) {
+                std::cerr << "error: could not list local branches\n"
+                    "hint: ensure HEAD and local branch references are readable\n";
+                return 1;
+            }
+            for (const auto& branches = branches_opt.value();
+                 const auto& [branch_name,is_current] : branches) {
+                std::cout << std::format("{}{}\n", is_current ? current_mark : default_mark, branch_name.generic_string());
+            }
+            return 0;
         }
         if (!hyper::create_branch(repository.value(), args[0])) {
             std::cerr << std::format("error: could not create branch '{}'\n"
@@ -461,7 +476,7 @@ namespace {
                                          args[0]);
                 return 1;
             }
-            std::cout << std::format("switched to branch '{}'\n",args[0]);
+            std::cout << std::format("switched to branch '{}'\n", args[0]);
             return 0;
         }
         if (args.size() != 2 || args.front() != "-c") {
@@ -475,7 +490,7 @@ namespace {
                                      "hint: ensure the name is valid and unused, and that HEAD is valid\n", args[1]);
             return 1;
         }
-        std::cout << std::format("created and switched to branch '{}'\n",args[1]);
+        std::cout << std::format("created and switched to branch '{}'\n", args[1]);
         return 0;
     }
 }
