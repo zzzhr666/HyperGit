@@ -12,11 +12,13 @@
 #include "repository/branch_service.hpp"
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
+#include "repository/ignore_rules.hpp"
 #include "repository/read_tree_service.hpp"
 #include "repository/repository.hpp"
 #include "repository/restore_service.hpp"
 #include "repository/status_service.hpp"
 #include "repository/switch_service.hpp"
+#include "repository/work_tree_scan.hpp"
 
 namespace {
     using Handler = int (*)(std::span<const std::string_view> args);
@@ -79,7 +81,7 @@ namespace {
             return 1;
         }
         std::error_code ec;
-        auto current_path = std::filesystem::current_path(ec);
+        const auto current_path = std::filesystem::current_path(ec);
         if (ec) {
             std::cerr << std::format("error: could not determine the current working directory: {}\n", ec.message());
             return 1;
@@ -91,35 +93,35 @@ namespace {
         }
         const auto& repository = repository_opt.value();
 
+        const auto rules = hyper::IgnoreRules::load(repository.work_tree);
+        if (!rules.has_value()) {
+            std::cerr << std::format("warning: could not load {}; no user ignore rules will be applied\n", hyper::IgnoreFileName);
+        }
+        std::vector<std::filesystem::path> input_paths;
+        input_paths.reserve(args.size());
+        for (const auto arg : args) {
+            input_paths.emplace_back(arg);
+        }
+        const auto files = hyper::collect_staging_paths(repository, current_path, input_paths, rules);
+        if (!files.has_value()) {
+            std::cerr << std::format("error: could not expand paths for staging\n");
+            return 1;
+        }
+
         std::vector<hyper::CacheEntry> upserts;
         std::vector<std::filesystem::path> removals;
-        upserts.reserve(args.size());
-        for (const std::filesystem::path file : args) {
-            if (auto entry_opt = repository.index().stage_file(current_path, file); entry_opt.has_value()) {
-                upserts.emplace_back(entry_opt.value());
+        upserts.reserve(files->size());
+        for (const auto [file ,kind] : files.value()) {
+            if (kind == hyper::StagingPathKind::Removal) {
+                removals.emplace_back(file);
                 continue;
             }
-
-            const auto status = std::filesystem::symlink_status(current_path / file, ec);
-            if (ec && ec != std::errc::no_such_file_or_directory) {
-                std::cerr << std::format("error: could not inspect '{}': {}\n", file.string(), ec.message());
+            auto entry_opt = repository.index().stage_file(repository.work_tree, file);
+            if (!entry_opt.has_value()) {
+                std::cerr << std::format("error: could not stage '{}'\n", file.generic_string());
                 return 1;
             }
-            if (!ec && status.type() != std::filesystem::file_type::not_found) {
-                std::cerr << std::format("error: cannot add '{}': expected a regular file, but the path is not a regular file or is a symbolic link\n", file.string());
-                return 1;
-            }
-
-            const auto rel_path = repository.to_repo_path(current_path, file);
-            if (!rel_path.has_value()) {
-                std::cerr << std::format("error: cannot add '{}': the path resolves outside this repository\n", file.string());
-                return 1;
-            }
-            if (!rel_path->empty() && *rel_path->begin() == hyper::RepositoryDirectoryName) {
-                std::cerr << std::format("error: cannot add '{}': repository metadata is not tracked\n", file.string());
-                return 1;
-            }
-            removals.emplace_back(rel_path.value());
+            upserts.emplace_back(entry_opt.value());
         }
         if (!repository.index().update(upserts, removals)) {
             std::cerr << "error: could not update the index\n"

@@ -15,7 +15,7 @@ namespace {
 Commands:
   init [<path>]                    Initialize a HyperGit repository.
   config --user <name> <email>     Set the repository user identity.
-  add <path>...                    Add one or more paths to the index.
+  add <path>...                    Add files or recursively add directories to the index.
   commit -m <message>              Create a commit from the current index.
   log                              Show commit history.
   status                           Show staged, unstaged, and untracked changes.

@@ -3,7 +3,7 @@
 #include "index/cache_file.hpp"
 #include "object/blob.hpp"
 #include "object/commit.hpp"
-#include "object/tree.hpp"
+#include "repository/ignore_rules.hpp"
 #include "repository/repository.hpp"
 
 #include <gtest/gtest.h>
@@ -70,6 +70,16 @@ void write_file(
             static_cast<std::streamsize>(content.size())
         );
     }
+    ASSERT_TRUE(file.good());
+}
+
+void write_text_file(
+    const std::filesystem::path& path,
+    const std::string_view content
+) {
+    std::ofstream file(path, std::ios::binary);
+    ASSERT_TRUE(file.is_open());
+    file.write(content.data(), static_cast<std::streamsize>(content.size()));
     ASSERT_TRUE(file.good());
 }
 
@@ -215,6 +225,56 @@ TEST(CommandTest, ConfigRejectsInvalidInvocationWithoutWritingConfig) {
     }
 }
 
+TEST(CommandTest, AddExpandsDirectoriesAndSkipsIgnoredFiles) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    write_text_file(
+        repository_path / hyper::IgnoreFileName,
+        "*.o\n"
+        "build/\n"
+    );
+    write_text_file(repository_path / "README.md", "readme");
+    write_text_file(repository_path / "object.o", "object");
+    ASSERT_TRUE(std::filesystem::create_directories(repository_path / "build"));
+    write_text_file(repository_path / "build" / "app", "app");
+    ASSERT_TRUE(std::filesystem::create_directories(repository_path / "src"));
+    write_text_file(repository_path / "src" / "main.cpp", "main");
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"."};
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 3U);
+    EXPECT_EQ(index->entries.at(0).path, hyper::IgnoreFileName);
+    EXPECT_EQ(index->entries.at(1).path, "README.md");
+    EXPECT_EQ(index->entries.at(2).path, std::filesystem::path("src") / "main.cpp");
+}
+
+TEST(CommandTest, AddWarnsAndContinuesWhenIgnoreRulesCannotBeLoaded) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    ASSERT_TRUE(std::filesystem::create_directory(repository_path / hyper::IgnoreFileName));
+    write_text_file(repository_path / "object.o", "object");
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_args = {"."};
+    testing::internal::CaptureStderr();
+    ASSERT_EQ(hyper::command::dispatch("add", add_args), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStderr(),
+        "warning: could not load .gitignore.hyper; no user ignore rules will be applied\n"
+    );
+
+    const auto index = hyper::cache::read_cache_file(index_path(repository_path));
+    ASSERT_TRUE(index.has_value());
+    ASSERT_EQ(index->entries.size(), 1U);
+    EXPECT_EQ(index->entries.front().path, "object.o");
+}
+
 TEST(CommandTest, AddStagesAllFilesAndWritesOneSortedIndex) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";
@@ -313,13 +373,12 @@ TEST(CommandTest, AddRejectsInvocationOutsideRepository) {
     EXPECT_NE(hyper::command::dispatch("add", args), 0);
 }
 
-TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAnyPathFails) {
+TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAPathEscapesTheRepository) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";
     ASSERT_TRUE(hyper::init_repository(repository_path));
     write_file(repository_path / "already-staged.txt", std::array{std::byte{'a'}});
     write_file(repository_path / "new-file.txt", std::array{std::byte{'b'}});
-    ASSERT_TRUE(std::filesystem::create_directory(repository_path / "directory"));
 
     CurrentDirectoryGuard current_directory_guard(repository_path);
     constexpr std::array<std::string_view, 1> initial_args = {
@@ -329,7 +388,7 @@ TEST(CommandTest, AddDoesNotPublishPartialIndexWhenAnyPathFails) {
 
     constexpr std::array<std::string_view, 2> failing_args = {
         "new-file.txt",
-        "directory",
+        "../outside.txt",
     };
     EXPECT_NE(hyper::command::dispatch("add", failing_args), 0);
 
@@ -378,7 +437,7 @@ TEST(CommandTest, AddTreatsMissingUntrackedPathAsSuccessfulNoOp) {
     EXPECT_FALSE(std::filesystem::exists(index_path(repository_path)));
 }
 
-TEST(CommandTest, AddRejectsMissingPathInsideRepositoryMetadata) {
+TEST(CommandTest, AddSkipsMissingPathInsideRepositoryMetadata) {
     TemporaryDirectory temporary_directory;
     const auto repository_path = temporary_directory.path() / "repository";
     ASSERT_TRUE(hyper::init_repository(repository_path));
@@ -391,7 +450,7 @@ TEST(CommandTest, AddRejectsMissingPathInsideRepositoryMetadata) {
     constexpr std::array<std::string_view, 1> metadata_path = {
         ".hypergit/missing.txt",
     };
-    EXPECT_NE(hyper::command::dispatch("add", metadata_path), 0);
+    EXPECT_EQ(hyper::command::dispatch("add", metadata_path), 0);
 
     const auto index = hyper::cache::read_cache_file(index_path(repository_path));
     ASSERT_TRUE(index.has_value());

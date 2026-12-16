@@ -66,6 +66,9 @@ set(HYPERGIT_SOURCES
         repository/restore_service.hpp
         repository/branch_service.cpp
         repository/switch_service.cpp
+        repository/ignore_rules.cpp
+        utility/glob.cpp
+        repository/work_tree_scan.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -105,6 +108,8 @@ add_executable(HyperGitTests
         tests/object_store_test.cpp
         tests/repository_test.cpp
         tests/reference_test.cpp
+        tests/ignore_rules_test.cpp
+        tests/work_tree_scan_test.cpp
         tests/config_test.cpp
         tests/commit_service_test.cpp
         tests/history_service_test.cpp

@@ -17,6 +17,8 @@ HyperGit 不追求与 Git 仓库、对象格式或命令行完全兼容。它当
 - 基于 `HEAD` 符号引用和 branch ref 的线性提交；
 - 原子更新 index、ref 和配置文件；
 - `init`、`config --user`、`add`、`commit -m`、`log`、`status`、`restore`、`branch` 和 `switch` 命令；
+- `add` 支持普通文件、目录和 `.` 的递归展开，并跳过 `.hypergit` 元数据目录；
+- 仓库根目录的 `.gitignore.hyper` 可忽略工作区路径；
 - `status` 可显示已暂存、未暂存和未跟踪的普通文件。
 - `restore <path>...` 可将指定文件从 index 恢复到工作区；
 - `restore --staged <path>...` 可将指定路径从 `HEAD` 恢复到 index。
@@ -77,6 +79,33 @@ hyperGit config --user "Ada Lovelace" "ada@example.com"
 ```bash
 hyperGit add README.md src/main.cpp
 ```
+
+暂存当前目录及其所有未忽略的普通文件：
+
+```bash
+hyperGit add .
+```
+
+`add` 可以接受普通文件或目录；目录会递归展开。展开结果使用仓库相对路径、排序并去重，
+因此从子目录执行 `hyperGit add .` 只会暂存该子目录下的文件。显式传入的缺失路径会从
+index 移除；`.hypergit/` 及其内容始终不会被跟踪。
+
+### 忽略规则
+
+仓库根目录可选的 `.gitignore.hyper` 控制 `add` 递归展开时忽略哪些路径。例如：
+
+```text
+# 编译产物
+*.o
+build/
+/generated/
+src/cache/*
+```
+
+当前支持空行、`#` 注释、`*` 和 `?` 通配符、目录规则（以 `/` 结尾）以及仅匹配仓库
+根目录的规则（以 `/` 开头）。暂不支持 `!` 反向规则、`**` 或嵌套目录中的规则文件。
+`.gitignore.hyper` 本身可以被暂存。若该文件无法读取，`add` 会给出 warning，并继续在不应用
+用户忽略规则的情况下执行。
 
 查看当前工作区状态：
 
