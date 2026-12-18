@@ -12,6 +12,7 @@ namespace hyper {
         std::filesystem::path path;
         TreeEntryMode mode;
         ObjectId object_id;
+        auto operator<=>(const TreeSnapshotEntry&) const = default;
     };
 
     std::optional<std::vector<TreeSnapshotEntry>> read_tree_snapshot(const ObjectStore& object_store, const ObjectId& root_tree);

@@ -1253,3 +1253,106 @@ TEST(CommandTest, SwitchCreateOptionCreatesAndSwitchesToUnbornBranch) {
         repository->metadata_dir / "refs" / "heads" / "feature"
     ));
 }
+
+TEST(CommandTest, MergeFastForwardsAndReportsSuccess) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "shared.txt", std::array{std::byte{'s'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_shared = {"shared.txt"};
+    constexpr std::array<std::string_view, 2> initial_commit = {"-m", "initial"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_shared), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", initial_commit), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> feature_branch = {"feature"};
+    ASSERT_EQ(hyper::command::dispatch("branch", feature_branch), 0);
+    ASSERT_EQ(hyper::command::dispatch("switch", feature_branch), 0);
+    write_file(repository_path / "feature.txt", std::array{std::byte{'f'}});
+    constexpr std::array<std::string_view, 1> add_feature = {"feature.txt"};
+    constexpr std::array<std::string_view, 2> feature_commit = {"-m", "feature"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_feature), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", feature_commit), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> main_branch = {"main"};
+    ASSERT_EQ(hyper::command::dispatch("switch", main_branch), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("merge", feature_branch), 0);
+    EXPECT_EQ(testing::internal::GetCapturedStdout(), "Fast-forwarded to branch 'feature'.\n");
+    EXPECT_TRUE(std::filesystem::exists(repository_path / "feature.txt"));
+}
+
+TEST(CommandTest, MergePreparesThreeWayMergeAndExplainsHowToFinishIt) {
+    TemporaryDirectory temporary_directory;
+    const auto repository_path = temporary_directory.path() / "repository";
+    ASSERT_TRUE(hyper::init_repository(repository_path));
+    const auto repository = hyper::find_repository(repository_path);
+    ASSERT_TRUE(repository.has_value());
+    ASSERT_TRUE(repository->config().write_user_identity({
+        .name = "Ada Lovelace",
+        .email = "ada@example.com",
+    }));
+    write_file(repository_path / "shared.txt", std::array{std::byte{'s'}});
+
+    CurrentDirectoryGuard current_directory_guard(repository_path);
+    constexpr std::array<std::string_view, 1> add_shared = {"shared.txt"};
+    constexpr std::array<std::string_view, 2> initial_commit = {"-m", "initial"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_shared), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", initial_commit), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> feature_branch = {"feature"};
+    ASSERT_EQ(hyper::command::dispatch("branch", feature_branch), 0);
+    write_file(repository_path / "main.txt", std::array{std::byte{'m'}});
+    constexpr std::array<std::string_view, 1> add_main = {"main.txt"};
+    constexpr std::array<std::string_view, 2> main_commit = {"-m", "main"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_main), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", main_commit), 0);
+    testing::internal::GetCapturedStdout();
+
+    ASSERT_EQ(hyper::command::dispatch("switch", feature_branch), 0);
+    write_file(repository_path / "feature.txt", std::array{std::byte{'f'}});
+    constexpr std::array<std::string_view, 1> add_feature = {"feature.txt"};
+    constexpr std::array<std::string_view, 2> feature_commit = {"-m", "feature"};
+    ASSERT_EQ(hyper::command::dispatch("add", add_feature), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("commit", feature_commit), 0);
+    testing::internal::GetCapturedStdout();
+
+    constexpr std::array<std::string_view, 1> main_branch = {"main"};
+    ASSERT_EQ(hyper::command::dispatch("switch", main_branch), 0);
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(hyper::command::dispatch("merge", feature_branch), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStdout(),
+        "Merge prepared.\n"
+        "hint: run 'hyperGit commit -m <message>' to create the merge commit.\n"
+    );
+    EXPECT_TRUE(std::filesystem::exists(repository_path / "main.txt"));
+    EXPECT_TRUE(std::filesystem::exists(repository_path / "feature.txt"));
+}
+
+TEST(CommandTest, MergeRejectsInvalidInvocationWithUsage) {
+    const std::span<const std::string_view> no_args;
+
+    testing::internal::CaptureStderr();
+    EXPECT_NE(hyper::command::dispatch("merge", no_args), 0);
+    EXPECT_EQ(
+        testing::internal::GetCapturedStderr(),
+        "error: 'merge' requires exactly one branch name\n"
+        "usage: hyperGit merge <branch>\n"
+    );
+}

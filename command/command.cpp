@@ -13,6 +13,7 @@
 #include "repository/commit_service.hpp"
 #include "repository/history_service.hpp"
 #include "repository/ignore_rules.hpp"
+#include "repository/merge_service.hpp"
 #include "repository/read_tree_service.hpp"
 #include "repository/repository.hpp"
 #include "repository/restore_service.hpp"
@@ -37,6 +38,7 @@ namespace {
     int run_restore(std::span<const std::string_view> args);
     int run_branch(std::span<const std::string_view> args);
     int run_switch(std::span<const std::string_view> args);
+    int run_merge(std::span<const std::string_view> args);
 
 
     constexpr std::array Commands = {
@@ -49,6 +51,7 @@ namespace {
         CommandEntry{.name = "restore", .handler = run_restore},
         CommandEntry{.name = "branch", .handler = run_branch},
         CommandEntry{.name = "switch", .handler = run_switch},
+        CommandEntry{.name = "merge", .handler = run_merge},
     };
 
     void print_commit_record(const hyper::CommitRecord& record) {
@@ -494,6 +497,68 @@ namespace {
         }
         std::cout << std::format("created and switched to branch '{}'\n", args[1]);
         return 0;
+    }
+
+    int run_merge(std::span<const std::string_view> args) {
+        if (args.size() != 1) {
+            std::cerr << "error: 'merge' requires exactly one branch name\n"
+                "usage: hyperGit merge <branch>\n";
+            return 1;
+        }
+        std::error_code ec;
+        const auto current_path = std::filesystem::current_path(ec);
+        if (ec) {
+            std::cerr << std::format("error: could not determine the current working directory: {}\n", ec.message());
+            return 1;
+        }
+        auto repository_opt = hyper::find_repository(current_path);
+        if (!repository_opt.has_value()) {
+            std::cerr << std::format("error: no HyperGit repository found from '{}'\n"
+                                     "hint: run 'hyperGit init' to create one\n", current_path.string());
+            return 1;
+        }
+        const auto& repository = repository_opt.value();
+        auto ref_path = std::filesystem::path{"refs"} / "heads" / args.front();
+        auto target_ref = repository.references().read(ref_path);
+        if (!target_ref.has_value()) {
+            std::cerr << std::format("error: could not read branch '{}'\n"
+                                     "hint: ensure the branch name is valid and its reference is readable\n", args.front());
+            return 1;
+        }
+        if (!target_ref.value().object_id.has_value()) {
+            std::cerr << std::format("error: branch '{}' has no commits to merge\n"
+                                     "hint: create a commit on that branch first\n", args.front());
+            return 1;
+        }
+        switch (hyper::merge_into_current_branch(repository, target_ref.value().object_id.value())) {
+        case hyper::MergeResult::AlreadyUpToDate:
+            std::cout << "Already up to date.\n";
+            return 0;
+        case hyper::MergeResult::FastForward:
+            std::cout << std::format("Fast-forwarded to branch '{}'.\n", args.front());
+            return 0;
+        case hyper::MergeResult::ThreeWayMergeRequired:
+            std::cerr << "error: merge has conflicts; automatic conflict resolution is not supported yet\n"
+                "hint: no changes were made\n";
+            return 1;
+        case hyper::MergeResult::ThreeWayMergePrepared:
+            std::cout << "Merge prepared.\n"
+                "hint: run 'hyperGit commit -m <message>' to create the merge commit.\n";
+            return 0;
+        case hyper::MergeResult::UnrelatedHistory:
+            std::cerr << "error: cannot merge unrelated histories\n";
+            return 1;
+        case hyper::MergeResult::MultipleMergeBase:
+            std::cerr << "error: cannot merge because multiple best common ancestors are not supported\n";
+            return 1;
+        case hyper::MergeResult::Failed:
+            std::cerr << std::format("error: could not merge branch '{}'\n"
+                                     "hint: ensure tracked files and the index are clean, no untracked path conflicts with the merge result, and repository objects are readable\n",
+                                     args.front());
+            return 1;
+        default:
+            return 1;
+        }
     }
 }
 

@@ -109,7 +109,7 @@ hyper::ObjectId commit_index(
         repository,
         message,
         signature(1),
-        signature(1)
+        signature(1), {}
     );
     EXPECT_TRUE(object_id.has_value());
     return *object_id;

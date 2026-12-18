@@ -1,11 +1,12 @@
 #include "commit_service.hpp"
 
+#include "merge_state_service.hpp"
 #include "repository.hpp"
 #include "object/commit.hpp"
 #include "object/tree.hpp"
 
 std::optional<hyper::ObjectId> hyper::create_commit_from_index(const Repository& repository, std::string_view message, CommitSignature author,
-                                                               CommitSignature committer) {
+                                                               CommitSignature committer, std::span<const ObjectId> additional_parents) {
     auto reference = repository.references();
     auto head_path = reference.read_head();
     if (!head_path.has_value()) {
@@ -20,6 +21,10 @@ std::optional<hyper::ObjectId> hyper::create_commit_from_index(const Repository&
     if (object_id.has_value()) {
         parents.emplace_back(object_id.value());
     }
+    if (auto merge_head = read_merge_head(repository); merge_head.has_value()) {
+        parents.emplace_back(merge_head.value());
+    }
+    parents.insert(parents.end(), additional_parents.begin(), additional_parents.end());
     auto index_opt = repository.index().read();
     if (!index_opt.has_value()) {
         return std::nullopt;
@@ -40,5 +45,11 @@ std::optional<hyper::ObjectId> hyper::create_commit_from_index(const Repository&
     if (!object_id_opt.has_value()) {
         return std::nullopt;
     }
-    return reference.update(head_path.value(), object_id_opt.value()) ? object_id_opt : std::nullopt;
+    if (!reference.update(head_path.value(), object_id_opt.value())) {
+        return std::nullopt;
+    }
+    if (!clear_merge_head(repository)) {
+        return std::nullopt;
+    }
+    return object_id_opt;
 }

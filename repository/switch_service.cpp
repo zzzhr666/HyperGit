@@ -1,58 +1,16 @@
 #include "switch_service.hpp"
 
 #include <fstream>
-#include <unordered_set>
 
 #include "read_tree_service.hpp"
 #include "repository.hpp"
 #include "status_service.hpp"
 #include "tree_snapshot_service.hpp"
 #include "work_tree_service.hpp"
+#include "work_tree_safety.hpp"
 #include "object/commit.hpp"
 #include "object/tree.hpp"
 #include "utility/temp_file_guard.hpp"
-
-namespace {
-    bool is_repository_clean(const hyper::Repository& repository) {
-        if (const auto work_tree_changes = hyper::read_work_tree_changes(repository); !work_tree_changes.has_value() || !work_tree_changes.value().empty()) {
-            return false;
-        }
-        if (const auto index_change = hyper::read_index_change_from_HEAD(repository); !index_change.has_value() || !index_change.value().empty()) {
-            return false;
-        }
-        return true;
-    }
-
-    bool has_untracked_conflict(const std::span<const hyper::TreeSnapshotEntry> target_entries, std::span<const std::filesystem::path> untracked_paths) {
-        std::unordered_set<std::filesystem::path> target_files;
-        std::unordered_set<std::filesystem::path> target_directory;
-        for (const auto& entry : target_entries) {
-            target_files.emplace(entry.path);
-            auto parent = entry.path.parent_path();
-            while (!parent.empty()) {
-                target_directory.emplace(parent);
-                parent = parent.parent_path();
-            }
-        }
-
-        for (const auto& untracked_path : untracked_paths) {
-            if (target_files.contains(untracked_path)) {
-                return true;
-            }
-            if (target_directory.contains(untracked_path)) {
-                return true;
-            }
-            auto parent = untracked_path.parent_path();
-            while (!parent.empty()) {
-                if (target_files.contains(parent)) {
-                    return true;
-                }
-                parent = parent.parent_path();
-            }
-        }
-        return false;
-    }
-}
 
 bool hyper::switch_branch(const Repository& repository, std::string_view name) {
     const auto ref_path = std::filesystem::path("refs") / "heads" / name;

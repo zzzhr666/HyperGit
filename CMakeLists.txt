@@ -69,6 +69,13 @@ set(HYPERGIT_SOURCES
         repository/ignore_rules.cpp
         utility/glob.cpp
         repository/work_tree_scan.cpp
+        repository/work_tree_safety.cpp
+        repository/merge_base_service.cpp
+        repository/merge_analysis_service.cpp
+        repository/tree_merge_service.cpp
+        repository/blob_conflict_service.cpp
+        repository/merge_service.cpp
+        repository/merge_state_service.cpp
 )
 
 add_library(HyperGitCore STATIC
@@ -113,6 +120,12 @@ add_executable(HyperGitTests
         tests/config_test.cpp
         tests/commit_service_test.cpp
         tests/history_service_test.cpp
+        tests/merge_base_service_test.cpp
+        tests/merge_analysis_service_test.cpp
+        tests/tree_merge_service_test.cpp
+        tests/blob_conflict_service_test.cpp
+        tests/merge_service_test.cpp
+        tests/merge_state_service_test.cpp
         tests/status_service_test.cpp
         tests/tree_snapshot_service_test.cpp
         tests/read_tree_service_test.cpp

@@ -6,16 +6,7 @@
 #include "tree_snapshot_service.hpp"
 
 namespace {
-    std::optional<hyper::FileMode> snapshot_mode_to_file_mode(const hyper::TreeEntryMode mode) {
-        switch (mode) {
-        case hyper::TreeEntryMode::ExecutableBlob:
-            return hyper::FileMode::Executable;
-        case hyper::TreeEntryMode::RegularBlob:
-            return hyper::FileMode::Regular;
-        default:
-            return std::nullopt;
-        }
-    }
+
 
     bool replace_all(const hyper::Repository& repo, std::vector<hyper::TreeSnapshotEntry>& entries) {
         std::vector<hyper::CacheEntry> cache_entries;
@@ -54,6 +45,17 @@ namespace {
             return false;
         }
         return repo.index().update(upserts, removals);
+    }
+}
+
+std::optional<hyper::FileMode> hyper::snapshot_mode_to_file_mode(TreeEntryMode mode) {
+    switch (mode) {
+    case TreeEntryMode::ExecutableBlob:
+        return FileMode::Executable;
+    case TreeEntryMode::RegularBlob:
+        return FileMode::Regular;
+    default:
+        return std::nullopt;
     }
 }
 

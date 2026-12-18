@@ -23,6 +23,7 @@ Commands:
   branch [<name>]                  List local branches or create one at the current HEAD.
   switch <branch>                  Switch to an existing local branch.
   switch -c <new-branch>           Create and switch to a new local branch.
+  merge <branch>                   Merge an existing local branch into the current branch.
 
 Options:
   -h, --help                       Show this help message.

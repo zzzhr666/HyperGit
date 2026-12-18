@@ -107,7 +107,7 @@ std::array<hyper::ObjectId, 2> create_linear_history(
         repository,
         "first\n",
         signature(1),
-        signature(1)
+        signature(1), {}
     );
     EXPECT_TRUE(first.has_value());
 
@@ -120,7 +120,7 @@ std::array<hyper::ObjectId, 2> create_linear_history(
         repository,
         "second\n",
         signature(2),
-        signature(2)
+        signature(2), {}
     );
     EXPECT_TRUE(second.has_value());
 
@@ -202,26 +202,56 @@ TEST(HistoryServiceTest, FailsForMalformedHeadOrMissingHeadCommit) {
     EXPECT_FALSE(hyper::read_history_from_head(repository).has_value());
 }
 
-TEST(HistoryServiceTest, RejectsMergeCommit) {
+TEST(HistoryServiceTest, ReadsMergeCommitAndAllReachableAncestors) {
     TemporaryDirectory temporary_directory;
     const auto repository = initialized_repository(temporary_directory.path());
     const auto tree_id = hyper::write_tree(repository.objects(), hyper::Tree{});
     ASSERT_TRUE(tree_id.has_value());
 
+    const hyper::Commit base_commit{
+        .tree = *tree_id,
+        .parents = {},
+        .author = signature(1),
+        .committer = signature(1),
+        .message = "base\n",
+    };
+    const auto base_id = hyper::write_commit(repository.objects(), base_commit);
+    ASSERT_TRUE(base_id.has_value());
+
+    const hyper::Commit first_parent_commit{
+        .tree = *tree_id,
+        .parents = {*base_id},
+        .author = signature(2),
+        .committer = signature(2),
+        .message = "first parent\n",
+    };
+    const auto first_parent_id = hyper::write_commit(
+        repository.objects(),
+        first_parent_commit
+    );
+    ASSERT_TRUE(first_parent_id.has_value());
+
+    const hyper::Commit second_parent_commit{
+        .tree = *tree_id,
+        .parents = {*base_id},
+        .author = signature(3),
+        .committer = signature(3),
+        .message = "second parent\n",
+    };
+    const auto second_parent_id = hyper::write_commit(
+        repository.objects(),
+        second_parent_commit
+    );
+    ASSERT_TRUE(second_parent_id.has_value());
+
     const hyper::Commit merge_commit{
         .tree = *tree_id,
         .parents = {
-            object_id_from_hex(
-                "00112233445566778899aabbccddeeff"
-                "0123456789abcdef0123456789abcdef"
-            ),
-            object_id_from_hex(
-                "ffeeddccbbaa99887766554433221100"
-                "fedcba9876543210fedcba9876543210"
-            ),
+            *first_parent_id,
+            *second_parent_id,
         },
-        .author = signature(1),
-        .committer = signature(1),
+        .author = signature(4),
+        .committer = signature(4),
         .message = "merge\n",
     };
     const auto merge_id = hyper::write_commit(repository.objects(), merge_commit);
@@ -231,5 +261,12 @@ TEST(HistoryServiceTest, RejectsMergeCommit) {
     ASSERT_TRUE(head_reference.has_value());
     ASSERT_TRUE(repository.references().update(*head_reference, *merge_id));
 
-    EXPECT_FALSE(hyper::read_history_from_head(repository).has_value());
+    const auto history = hyper::read_history_from_head(repository);
+
+    ASSERT_TRUE(history.has_value());
+    ASSERT_EQ(history->size(), 4U);
+    EXPECT_EQ((*history)[0].id, *merge_id);
+    EXPECT_EQ((*history)[1].id, *second_parent_id);
+    EXPECT_EQ((*history)[2].id, *first_parent_id);
+    EXPECT_EQ((*history)[3].id, *base_id);
 }

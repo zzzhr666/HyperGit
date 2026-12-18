@@ -33,3 +33,9 @@ void hyper::BinaryWriter::write_string(const std::string_view value) {
     write_uint32(value.size());
     buffer_.insert(buffer_.end(), reinterpret_cast<const std::byte*>(value.data()), reinterpret_cast<const std::byte*>(value.data() + value.size()));
 }
+
+std::vector<std::byte> hyper::BinaryWriter::get_all() {
+    auto res = std::move(buffer_);
+    buffer_.clear();
+    return res;
+}

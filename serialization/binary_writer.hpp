@@ -40,6 +40,8 @@ namespace hyper {
             buffer_.clear();
         }
 
+        std::vector<std::byte> get_all();
+
     private:
         std::vector<std::byte> buffer_;
     };

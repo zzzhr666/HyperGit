@@ -21,6 +21,7 @@ namespace hyper {
             return summary_;
         }
 
+        auto operator<=>(const ObjectId& other) const = default;
         bool operator==(const ObjectId& other) const = default;
     private:
         explicit ObjectId(const std::array<std::byte,32>& bytes);

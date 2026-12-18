@@ -14,6 +14,7 @@
 #include "index/staging.hpp"
 #include "object/commit.hpp"
 #include "object/tree.hpp"
+#include "repository/merge_state_service.hpp"
 #include "repository/reference.hpp"
 #include "repository/repository.hpp"
 
@@ -159,6 +160,112 @@ TEST(CommitServiceTest, UsesCurrentHeadCommitAsOnlyParent) {
     const auto commit = hyper::read_commit(repository.objects(), *second);
     ASSERT_TRUE(commit.has_value());
     EXPECT_EQ(commit->parents, std::vector<hyper::ObjectId>{*first});
+}
+
+TEST(CommitServiceTest, AppendsAdditionalParentsAfterCurrentHead) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    write_file(
+        repository.work_tree / "file.txt",
+        std::array{std::byte{'v'}, std::byte{'1'}}
+    );
+    stage(repository, "file.txt");
+    const auto first = hyper::create_commit_from_index(
+        repository,
+        "first\n",
+        signature(1),
+        signature(1)
+    );
+    ASSERT_TRUE(first.has_value());
+
+    const auto first_commit = hyper::read_commit(repository.objects(), first.value());
+    ASSERT_TRUE(first_commit.has_value());
+    const auto other_parent = hyper::write_commit(
+        repository.objects(),
+        hyper::Commit{
+            .tree = first_commit->tree,
+            .parents = {},
+            .author = signature(2),
+            .committer = signature(2),
+            .message = "other parent\n",
+        }
+    );
+    ASSERT_TRUE(other_parent.has_value());
+
+    write_file(
+        repository.work_tree / "file.txt",
+        std::array{std::byte{'v'}, std::byte{'2'}}
+    );
+    stage(repository, "file.txt");
+    const std::array additional_parents{other_parent.value()};
+    const auto merge_commit = hyper::create_commit_from_index(
+        repository,
+        "merge\n",
+        signature(3),
+        signature(3),
+        additional_parents
+    );
+
+    ASSERT_TRUE(merge_commit.has_value());
+    const auto commit = hyper::read_commit(
+        repository.objects(),
+        merge_commit.value()
+    );
+    ASSERT_TRUE(commit.has_value());
+    EXPECT_EQ(
+        commit->parents,
+        (std::vector<hyper::ObjectId>{first.value(), other_parent.value()})
+    );
+}
+
+TEST(CommitServiceTest, CreatesMergeCommitFromMergeHeadAndClearsMergeState) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    write_file(repository.work_tree / "file.txt", std::array{std::byte{'v'}, std::byte{'1'}});
+    stage(repository, "file.txt");
+    const auto ours = hyper::create_commit_from_index(repository, "ours\n", signature(1), signature(1));
+    ASSERT_TRUE(ours.has_value());
+
+    const auto ours_commit = hyper::read_commit(repository.objects(), ours.value());
+    ASSERT_TRUE(ours_commit.has_value());
+    const auto theirs = hyper::write_commit(
+        repository.objects(),
+        hyper::Commit{
+            .tree = ours_commit->tree,
+            .parents = {},
+            .author = signature(2),
+            .committer = signature(2),
+            .message = "theirs\n",
+        }
+    );
+    ASSERT_TRUE(theirs.has_value());
+    ASSERT_TRUE(hyper::write_merge_head(repository, theirs.value()));
+
+    write_file(repository.work_tree / "file.txt", std::array{std::byte{'v'}, std::byte{'2'}});
+    stage(repository, "file.txt");
+    const auto merge_commit = hyper::create_commit_from_index(repository, "merge\n", signature(3), signature(3));
+
+    ASSERT_TRUE(merge_commit.has_value());
+    const auto commit = hyper::read_commit(repository.objects(), merge_commit.value());
+    ASSERT_TRUE(commit.has_value());
+    EXPECT_EQ(commit->parents, (std::vector<hyper::ObjectId>{ours.value(), theirs.value()}));
+    EXPECT_FALSE(hyper::read_merge_head(repository).has_value());
+}
+
+TEST(CommitServiceTest, PreservesMergeStateWhenCommitFails) {
+    TemporaryDirectory temporary_directory;
+    const auto repository = initialized_repository(temporary_directory.path());
+    write_file(repository.work_tree / "file.txt", std::array{std::byte{'v'}});
+    stage(repository, "file.txt");
+    const auto target = hyper::create_commit_from_index(repository, "target\n", signature(1), signature(1));
+    ASSERT_TRUE(target.has_value());
+    ASSERT_TRUE(hyper::write_merge_head(repository, target.value()));
+
+    auto invalid_author = signature(2);
+    invalid_author.email.clear();
+    EXPECT_FALSE(hyper::create_commit_from_index(repository, "merge\n", invalid_author, signature(2)).has_value());
+
+    EXPECT_EQ(hyper::read_merge_head(repository), std::optional<hyper::ObjectId>{target.value()});
 }
 
 TEST(CommitServiceTest, FailsWithoutIndexOrUsableHead) {
